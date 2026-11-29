@@ -296,6 +296,7 @@ public class PublicController : ControllerBase
                 barberia.HoraApertura,
                 barberia.HoraCierre,
                 barberia.IntervaloMinutos,
+                barberia.MinutosLimpieza,
                 barberia.MinutosAnticipacion,
                 HorarioSemanal = HorarioSemanal.DeBarberia(barberia),
                 barberia.DiasMaximoReserva,
@@ -419,7 +420,7 @@ public class PublicController : ControllerBase
                     else
                     {
                         desde = ConvertirHoraAMinutos(b.Hora);
-                        hasta = desde + barberia.IntervaloMinutos;
+                        hasta = desde + HorarioSemanal.MinutosTurnoSuelto(barberia);
                     }
                     return inicioNuevo < hasta && finNuevo > desde;
                 });
@@ -450,10 +451,6 @@ public class PublicController : ControllerBase
 
         var nuevoTurnoInicio = ConvertirHoraAMinutos(dto.Hora);
         var nuevoTurnoFin = nuevoTurnoInicio + servicio.DuracionMinutos;
-        if (!esBarberoDeEstaBarberia && nuevoTurnoFin > ConvertirHoraAMinutos(barberia.HoraCierre) + 15)
-        {
-            return BadRequest(new { message = "Ese horario termina después del cierre de la barbería. Elige una hora más temprano." });
-        }
 
         // Si dos personas reservan a la vez en la misma barbería, la segunda espera a que termine la primera
         // y ve su cita ya guardada (así nadie se queda con el mismo turno). En PostgreSQL con un candado por barbería;
@@ -474,14 +471,16 @@ public class PublicController : ControllerBase
 
         // ¿Choca con alguna cita? miembroId = null revisa todas (barbería de una sola silla).
         // Con un barbero concreto, solo chocan sus citas y las que no tienen barbero asignado.
+        // Cada cita ocupa su duración + el tiempo de limpieza de la barbería (0, 5 o 10 min)
+        var limpieza = Math.Max(0, barberia.MinutosLimpieza);
         bool Choca(int? miembroId) => citasDia.Any(c =>
         {
             if (citaAnterior != null && c.Id == citaAnterior.Id) return false;
             if (miembroId != null && c.MiembroEquipoId != null && c.MiembroEquipoId != miembroId) return false;
             var existIni = ConvertirHoraAMinutos(c.Hora);
             var existDur = c.Servicio?.DuracionMinutos ?? barberia.IntervaloMinutos;
-            var existFin = existIni + existDur;
-            return nuevoTurnoInicio < existFin && nuevoTurnoFin > existIni;
+            var existFin = existIni + existDur + limpieza;
+            return nuevoTurnoInicio < existFin && nuevoTurnoFin + limpieza > existIni;
         });
 
         var citasCorridas = new List<CorrimientoCitas.Cambio>();
@@ -522,7 +521,7 @@ public class PublicController : ControllerBase
                     .Where(c => citaAnterior == null || c.Id != citaAnterior.Id)
                     .Where(c => !variosBarberos || c.MiembroEquipoId == null || c.MiembroEquipoId == miembroAsignado)
                     .ToList();
-                var (cambios, bloqueante) = CorrimientoCitas.Planear(agenda, nuevoTurnoInicio, nuevoTurnoFin, barberia.IntervaloMinutos);
+                var (cambios, bloqueante) = CorrimientoCitas.Planear(agenda, nuevoTurnoInicio, nuevoTurnoFin, barberia.IntervaloMinutos, limpieza);
                 if (bloqueante != null)
                     return BadRequest(new { message = $"Se cruza con la cita de {bloqueante.NombreCliente} ({bloqueante.Hora}), que empieza antes y todavía no termina. Elige otra hora." });
                 foreach (var cambio in cambios) cambio.Cita.Hora = cambio.HoraNueva;

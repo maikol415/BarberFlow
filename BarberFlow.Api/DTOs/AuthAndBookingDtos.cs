@@ -50,6 +50,7 @@ public record UpdateBarberiaDto(
     string? HoraAnuncioSabado = null,
     string? HoraAnuncioDomingo = null,
     int? MinutosAnticipacion = null,
+    int? MinutosLimpieza = null,
     string? ColorPrimario = null,
     string? PortadaUrl = null,
     bool? RecordatoriosActivos = null,

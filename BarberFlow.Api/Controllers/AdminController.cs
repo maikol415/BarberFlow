@@ -71,6 +71,7 @@ public class AdminController : ControllerBase
                 barberia.HoraApertura,
                 barberia.HoraCierre,
                 barberia.IntervaloMinutos,
+                barberia.MinutosLimpieza,
                 barberia.MinutosAnticipacion,
                 barberia.RecordatoriosActivos,
                 barberia.HorasRecordatorios,
@@ -138,7 +139,9 @@ public class AdminController : ControllerBase
 
         if (!string.IsNullOrWhiteSpace(dto.HoraApertura)) barberia.HoraApertura = dto.HoraApertura;
         if (!string.IsNullOrWhiteSpace(dto.HoraCierre)) barberia.HoraCierre = dto.HoraCierre;
-        if (dto.IntervaloMinutos >= 15) barberia.IntervaloMinutos = dto.IntervaloMinutos;
+        // Cada cuánto empiezan las horas que se ofrecen (40/45/60 siguen valiendo para barberías que ya las tenían)
+        if (dto.IntervaloMinutos is 5 or 10 or 15 or 20 or 30 or 40 or 45 or 60) barberia.IntervaloMinutos = dto.IntervaloMinutos;
+        if (dto.MinutosLimpieza is 0 or 5 or 10) barberia.MinutosLimpieza = dto.MinutosLimpieza.Value;
         if (dto.MinutosAnticipacion is >= 0 and <= 2880) barberia.MinutosAnticipacion = dto.MinutosAnticipacion.Value;
         if (dto.ColorPrimario != null && System.Text.RegularExpressions.Regex.IsMatch(dto.ColorPrimario, "^#[0-9a-fA-F]{6}$"))
             barberia.ColorPrimario = dto.ColorPrimario.ToUpperInvariant();
@@ -458,7 +461,7 @@ public class AdminController : ControllerBase
             Categoria = string.IsNullOrWhiteSpace(dto.Categoria) ? "Cortes" : dto.Categoria.Trim(),
             Nombre = dto.Nombre.Trim(),
             Precio = dto.Precio,
-            DuracionMinutos = dto.DuracionMinutos > 0 ? dto.DuracionMinutos : 30,
+            DuracionMinutos = dto.DuracionMinutos > 0 ? Math.Min(dto.DuracionMinutos, 480) : 30,
             Descripcion = dto.Descripcion ?? "",
             Icono = string.IsNullOrWhiteSpace(dto.Icono) ? "scissors" : dto.Icono,
             Activo = true
@@ -478,7 +481,7 @@ public class AdminController : ControllerBase
         servicio.Categoria = string.IsNullOrWhiteSpace(dto.Categoria) ? "Cortes" : dto.Categoria.Trim();
         servicio.Nombre = dto.Nombre.Trim();
         servicio.Precio = dto.Precio;
-        servicio.DuracionMinutos = dto.DuracionMinutos > 0 ? dto.DuracionMinutos : 30;
+        servicio.DuracionMinutos = dto.DuracionMinutos > 0 ? Math.Min(dto.DuracionMinutos, 480) : 30;
         servicio.Descripcion = dto.Descripcion ?? "";
 
         await _context.SaveChangesAsync();
@@ -701,7 +704,7 @@ public class AdminController : ControllerBase
             ini = EstadosCitas.HoraAMinutos(partes[0]);
             fin = EstadosCitas.HoraAMinutos(partes[1]);
         }
-        else { ini = EstadosCitas.HoraAMinutos(hora); fin = ini + barberia.IntervaloMinutos; }
+        else { ini = EstadosCitas.HoraAMinutos(hora); fin = ini + HorarioSemanal.MinutosTurnoSuelto(barberia); }
 
         var ahora = EstadosCitas.AhoraColombia();
         var citas = await _context.Citas.Include(c => c.Servicio).Include(c => c.MiembroEquipo)
@@ -743,11 +746,13 @@ public class AdminController : ControllerBase
 
         var miembros = barberia.Miembros.Where(m => m.Activo).ToList();
         var varios = barberia.MostrarSelectorBarbero && miembros.Count > 1;
+        // Cada cita ocupa su duración + el tiempo de limpieza de la barbería
+        var limpieza = Math.Max(0, barberia.MinutosLimpieza);
         bool Cruza(Cita c)
         {
             var ci = EstadosCitas.HoraAMinutos(c.Hora);
-            var cf = ci + (c.Servicio?.DuracionMinutos ?? barberia.IntervaloMinutos);
-            return inicio < cf && fin > ci;
+            var cf = ci + (c.Servicio?.DuracionMinutos ?? barberia.IntervaloMinutos) + limpieza;
+            return inicio < cf && fin + limpieza > ci;
         }
         List<Cita> AgendaDe(int? miembroId) => varios && miembroId != null
             ? citas.Where(c => c.MiembroEquipoId == null || c.MiembroEquipoId == miembroId).ToList()
@@ -764,7 +769,7 @@ public class AdminController : ControllerBase
         var choques = agenda.Where(Cruza).OrderBy(c => EstadosCitas.HoraAMinutos(c.Hora)).ToList();
         if (choques.Count == 0) return Ok(new { choca = false });
 
-        var (cambios, bloqueante) = CorrimientoCitas.Planear(agenda, inicio, fin, barberia.IntervaloMinutos);
+        var (cambios, bloqueante) = CorrimientoCitas.Planear(agenda, inicio, fin, barberia.IntervaloMinutos, limpieza);
         return Ok(new
         {
             choca = true,

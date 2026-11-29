@@ -75,7 +75,11 @@ public static class HorarioSemanal
 
     /// <summary>¿Una cita de [inicio, fin) cabe en alguno de los rangos? (15 min de tolerancia al cierre, como antes)</summary>
     public static bool Cabe(List<Rango> rangos, int inicio, int fin) =>
-        rangos.Any(r => inicio >= r.Desde && inicio < r.Hasta && fin <= r.Hasta + 15);
+        rangos.Any(r => inicio >= r.Desde && inicio < r.Hasta && fin <= r.Hasta);
+
+    /// <summary>Lo que dura un bloqueo de "un solo turno" guardado como una hora suelta: el intervalo de antes
+    /// (30, 40…), o media hora si las horas van cada 5 o 10 min.</summary>
+    public static int MinutosTurnoSuelto(Barberia b) => b.IntervaloMinutos >= 15 ? b.IntervaloMinutos : 30;
 
     /// <summary>Valida y deja ordenado el JSON que manda el panel. Devuelve (json, null) o (null, error).</summary>
     public static (string? Json, string? Error) Normalizar(string json)

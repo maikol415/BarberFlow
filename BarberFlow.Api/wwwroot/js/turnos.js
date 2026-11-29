@@ -80,30 +80,41 @@
     const dif = diasEntre(ahora.iso, iso);
     if (dif < 0) return [];
 
-    const intervalo = b.intervaloMinutos || 40;
-    const duracion = servicio.duracionMinutos || intervalo;
+    // Las horas de inicio van cada "intervalo" (5, 10, 15 o 30 min); cada cita ocupa la duración REAL de su servicio
+    const intervalo = b.intervaloMinutos || 10;
+    const duracion = servicio.duracionMinutos || 30;
+    const limpieza = Math.max(0, b.minutosLimpieza || 0); // tiempo para limpiar después de cada cita
     const minimoDelDia = ahora.minutos + anticipacion - dif * 1440;
+    const redondeo = intervalo < 10 ? intervalo : 10;
+    const subir = (m, paso) => Math.ceil(m / paso) * paso;
 
+    // Citas: ocupan su duración + la limpieza. Descansos: solo su rango.
     const ocupados = (b.citasOcupadas || [])
       .filter(c => c.fecha === iso)
       .filter(c => barberoId == null || c.miembroEquipoId == null || c.miembroEquipoId === barberoId)
       // Al reagendar, el turno de la cita que se está cambiando cuenta como libre
       .filter(c => !(excluir && c.fecha === excluir.fecha && aMinutos(c.hora) === aMinutos(excluir.hora)))
-      .map(c => { const ini = aMinutos(c.hora); return { ini, fin: ini + (c.duracionMinutos || intervalo) }; });
+      .map(c => { const ini = aMinutos(c.hora); return { ini, fin: ini + (c.duracionMinutos || 30) + limpieza, cita: true }; });
     (b.bloqueos || []).filter(x => x.fecha === iso && x.hora && x.hora !== 'TODO_EL_DIA').forEach(x => {
-      if (x.hora.includes('-')) { const [d, h] = x.hora.split('-'); ocupados.push({ ini: aMinutos(d), fin: aMinutos(h) }); }
-      else { const ini = aMinutos(x.hora); ocupados.push({ ini, fin: ini + intervalo }); }
+      if (x.hora.includes('-')) { const [d, h] = x.hora.split('-'); ocupados.push({ ini: aMinutos(d), fin: aMinutos(h), cita: false }); }
+      else { const ini = aMinutos(x.hora); ocupados.push({ ini, fin: ini + (intervalo >= 15 ? intervalo : 30), cita: false }); }
     });
 
     const turnos = [];
     for (const r of rangos) {
-      // Cada rango empieza en su hora (o en "ahora + anticipación", redondeado a 10 min)
-      let cursor = Math.max(r.ini, Math.ceil(minimoDelDia / 10) * 10);
+      // Cada rango empieza en su hora (o en "ahora + anticipación", redondeado)
+      let cursor = Math.max(r.ini, subir(minimoDelDia, redondeo));
       let vueltas = 0;
-      while (cursor + duracion <= r.fin + 15 && cursor < r.fin && vueltas++ < 500) {
-        const choque = ocupados.find(o => cursor < o.fin && cursor + duracion > o.ini);
-        if (!choque) { turnos.push(cursor); cursor += intervalo; }
-        else cursor = Math.max(cursor + 10, Math.ceil((choque.fin + 10) / 10) * 10);
+      // El servicio tiene que terminar a más tardar a la hora de cierre de ese rango
+      while (cursor + duracion <= r.fin && vueltas++ < 1000) {
+        const choque = ocupados.find(o => o.cita
+          ? cursor < o.fin && cursor + duracion + limpieza > o.ini   // con otra cita (y su limpieza)
+          : cursor < o.fin && cursor + duracion > o.ini);            // con un descanso
+        if (!choque) { turnos.push(cursor); cursor += intervalo; continue; }
+        // Después de una cita se puede empezar justo cuando termina (más la limpieza);
+        // después de un descanso quedan 10 min para organizarse antes de la siguiente cita
+        const siguiente = choque.cita ? subir(choque.fin, redondeo) : subir(choque.fin + 10, 10);
+        cursor = Math.max(cursor + redondeo, siguiente);
       }
     }
     return turnos;

@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/bf-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/icons/bf-64.png">
   <link rel="apple-touch-icon" href="/icons/bf-apple-180.png">
-  <link rel="stylesheet" href="/css/app.css?v=20261127b">
-  <script src="/js/iconos.js?v=20261127b"></script>
+  <link rel="stylesheet" href="/css/app.css?v=20261129a">
+  <script src="/js/iconos.js?v=20261129a"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -486,9 +486,14 @@
         <p class="text-xs text-gray-400 mt-1 mb-4">Cómo y hasta cuándo pueden reservar, cancelar o cambiar sus citas tus clientes.</p>
         <form onsubmit="guardarReglasReserva(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-gray-400 mb-1" for="conf-intervalo">Mostrar turnos cada</label>
-            <select id="conf-intervalo" class="campo cursor-pointer"><option value="15">15 minutos</option><option value="20">20 minutos</option><option value="30">30 minutos</option><option value="40" selected>40 minutos</option><option value="45">45 minutos</option><option value="60">1 hora</option></select>
-            <p class="text-[11px] text-gray-500 mt-1">Cada cita dura lo que dure su servicio.</p>
+            <label class="block text-xs font-semibold text-gray-400 mb-1" for="conf-intervalo">Las horas de inicio van cada</label>
+            <select id="conf-intervalo" class="campo cursor-pointer"><option value="5">5 minutos</option><option value="10" selected>10 minutos (recomendado)</option><option value="15">15 minutos</option><option value="30">30 minutos</option></select>
+            <p class="text-[11px] text-gray-500 mt-1">Cada cita dura lo que dure su servicio. Ej.: un corte de 40 min a las 9:00 deja libre las 9:40 para otro cliente.</p>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-gray-400 mb-1" for="conf-limpieza">Tiempo para limpiar entre citas</label>
+            <select id="conf-limpieza" class="campo cursor-pointer"><option value="0" selected>Sin tiempo extra</option><option value="5">5 minutos</option><option value="10">10 minutos</option></select>
+            <p class="text-[11px] text-gray-500 mt-1">Se suma al final de cada cita. Ej.: con 10 min, después de un corte que termina a las 9:40 la siguiente hora libre es 9:50.</p>
           </div>
           <div>
             <label class="block text-xs font-semibold text-gray-400 mb-1" for="conf-anticipacion">Para citas de hoy, desde</label>
@@ -1107,11 +1112,11 @@
     </div>
   </div>
 
-  <script src="/js/tema.js?v=20261127b"></script>
-  <script src="/js/avisos.js?v=20261127b"></script>
-  <script src="/js/turnos.js?v=20261127b"></script>
-  <script src="/js/admin.js?v=20261127b"></script>
-  <script src="/js/notificaciones.js?v=20261127b"></script>
+  <script src="/js/tema.js?v=20261129a"></script>
+  <script src="/js/avisos.js?v=20261129a"></script>
+  <script src="/js/turnos.js?v=20261129a"></script>
+  <script src="/js/admin.js?v=20261129a"></script>
+  <script src="/js/notificaciones.js?v=20261129a"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW Reg error:', err));

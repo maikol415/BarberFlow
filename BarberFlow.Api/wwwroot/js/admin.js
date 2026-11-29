@@ -921,7 +921,7 @@ async function guardarPerfilBarberia(e) {
     mostrarSelectorBarbero: document.getElementById('conf-mostrar-barberos').checked,
     horaApertura: barberiaActual.horaApertura || '09:00',
     horaCierre: barberiaActual.horaCierre || '20:00',
-    intervaloMinutos: barberiaActual.intervaloMinutos || 40,
+    intervaloMinutos: barberiaActual.intervaloMinutos || 10,
     diasLaborales: barberiaActual.diasLaborales || "1,2,3,4,5,6"
   };
 
@@ -1141,7 +1141,18 @@ async function guardarHorario() {
 
 // ----- Reglas de reserva -----
 function pintarReglasReserva() {
-  document.getElementById('conf-intervalo').value = String(barberiaActual.intervaloMinutos || 40);
+  // Las barberías antiguas pueden tener 40, 45… : se muestra como opción para no cambiárselo sin querer
+  const selIntervalo = document.getElementById('conf-intervalo');
+  const actual = String(barberiaActual.intervaloMinutos || 10);
+  selIntervalo.querySelectorAll('option[data-anterior]').forEach(o => o.remove());
+  if (![...selIntervalo.options].some(o => o.value === actual)) {
+    const op = document.createElement('option');
+    op.value = actual; op.dataset.anterior = '1';
+    op.textContent = `Cada ${actual} minutos (como lo tenías)`;
+    selIntervalo.appendChild(op);
+  }
+  selIntervalo.value = actual;
+  document.getElementById('conf-limpieza').value = String(barberiaActual.minutosLimpieza || 0);
   document.getElementById('conf-anticipacion').value = String(barberiaActual.minutosAnticipacion ?? 30);
   document.getElementById('conf-dias-maximo').value = String(barberiaActual.diasMaximoReserva || 30);
   document.getElementById('conf-limite-cancelar').value = String(barberiaActual.horasLimiteCancelar ?? 2);
@@ -1155,6 +1166,7 @@ async function guardarReglasReserva(e) {
       body: JSON.stringify({
         ...payloadBaseBarberia(),
         intervaloMinutos: parseInt(document.getElementById('conf-intervalo').value),
+        minutosLimpieza: parseInt(document.getElementById('conf-limpieza').value),
         minutosAnticipacion: parseInt(document.getElementById('conf-anticipacion').value),
         diasMaximoReserva: parseInt(document.getElementById('conf-dias-maximo').value),
         horasLimiteCancelar: parseInt(document.getElementById('conf-limite-cancelar').value)
@@ -1172,11 +1184,17 @@ async function guardarReglasReserva(e) {
 // ----- Bloquear varias horas sueltas -----
 let horasSueltasElegidas = new Set();
 
+// Lo que dura un "turno" para bloquear horas sueltas: el intervalo de antes (30, 40…) o media hora
+function minutosTurnoSuelto() {
+  const i = barberiaActual?.intervaloMinutos || 10;
+  return i >= 15 ? i : 30;
+}
+
 function pintarHorasSueltas() {
   const cont = document.getElementById('bloq-horas-sueltas');
   const fecha = document.getElementById('bloq-fecha').value;
   if (!fecha) { cont.innerHTML = '<p class="col-span-full text-[11px] text-gray-500">Elige primero la fecha.</p>'; return; }
-  const intervalo = barberiaActual.intervaloMinutos || 40;
+  const intervalo = minutosTurnoSuelto();
   const rangos = TurnosBF.rangosDelDia(barberiaActual, fecha);
   const horas = [];
   rangos.forEach(r => { for (let t = r.ini; t + intervalo <= r.fin; t += intervalo) horas.push(t); });
@@ -1192,7 +1210,7 @@ function pintarHorasSueltas() {
 
 // Horas seguidas se juntan en un solo rango ("9:00, 9:40 y 10:20" -> 9:00–11:00)
 function rangosDeHorasSueltas() {
-  const intervalo = barberiaActual.intervaloMinutos || 40;
+  const intervalo = minutosTurnoSuelto();
   const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const orden = [...horasSueltasElegidas].sort((a, b) => a - b);
   const grupos = [];
@@ -1586,7 +1604,7 @@ function bloquearPausaRapida(tipo) {
 function editarBloqueo(id) {
   const b = (barberiaActual?.bloqueos || []).find(x => x.id === id);
   if (!b) return;
-  const intervalo = barberiaActual.intervaloMinutos || 40;
+  const intervalo = minutosTurnoSuelto();
   let ini, fin;
   if (b.hora && b.hora.includes('-')) { const [d, h] = b.hora.split('-'); ini = minutosDeHora(d); fin = minutosDeHora(h); }
   else { ini = minutosDeHora(b.hora); fin = ini + intervalo; }

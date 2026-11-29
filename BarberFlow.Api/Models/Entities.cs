@@ -44,7 +44,8 @@ public class Barberia
     // Horarios laborales base (de qué hora a qué hora trabaja la barbería)
     public string HoraApertura { get; set; } = "09:00"; // Formato 24h ej: 09:00
     public string HoraCierre { get; set; } = "20:00";   // Formato 24h ej: 20:00
-    public int IntervaloMinutos { get; set; } = 40;     // Cada 30, 40 o 45 min
+    public int IntervaloMinutos { get; set; } = 10;     // Las horas de inicio van cada 5, 10, 15 o 30 min (las barberías antiguas pueden tener 40)
+    public int MinutosLimpieza { get; set; } = 0;       // Tiempo para limpiar después de cada cita (0, 5 o 10 min); ocupa la agenda
     public int MinutosAnticipacion { get; set; } = 30;  // Mínimo de minutos entre "ahora" y la hora reservada (mismo día)
 
     // Mensajes automáticos del bot a los clientes

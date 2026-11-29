@@ -574,7 +574,7 @@ function descansosDelDia(iso) {
     .map(b => {
       const [desde, hasta] = b.hora.includes('-') ? b.hora.split('-') : [b.hora, null];
       const ini = convertirHoraAMinutos(desde);
-      const fin = hasta ? convertirHoraAMinutos(hasta) : ini + (barberia.intervaloMinutos || 40);
+      const fin = hasta ? convertirHoraAMinutos(hasta) : ini + ((barberia.intervaloMinutos || 10) >= 15 ? barberia.intervaloMinutos : 30);
       return { ini, texto: `${b.motivo || 'Descanso'} · ${minutosATexto(ini)} – ${minutosATexto(fin)}` };
     })
     .sort((a, b) => a.ini - b.ini);

@@ -707,7 +707,7 @@ export function avisoDeHoy(barberia, ahoraMs = Date.now()) {
     const [desde, hasta] = b.hora.includes('-') ? b.hora.split('-') : [b.hora, null];
     const ini = horaAMinutos(desde);
     if (ini === null) return null;
-    const fin = hasta ? horaAMinutos(hasta) : ini + (barberia.intervaloMinutos || 40);
+    const fin = hasta ? horaAMinutos(hasta) : ini + ((barberia.intervaloMinutos || 10) >= 15 ? barberia.intervaloMinutos : 30);
     if (fin <= ahoraMin) return null; // ese descanso ya pasó
     return `${b.motivo || 'Descanso'} ${minutosATextoBot(ini)} – ${minutosATextoBot(fin)}`;
   }).filter(Boolean);

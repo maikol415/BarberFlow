@@ -15,9 +15,11 @@ public static class CorrimientoCitas
     /// <param name="inicio">Minuto del día en que empieza la cita nueva.</param>
     /// <param name="fin">Minuto del día en que termina la cita nueva.</param>
     /// <returns>Los cambios a aplicar, o la cita que lo impide (una que empezó antes y sigue en curso).</returns>
-    public static (List<Cambio> Cambios, Cita? Bloqueante) Planear(IEnumerable<Cita> citasAgenda, int inicio, int fin, int duracionPorDefecto)
+    public static (List<Cambio> Cambios, Cita? Bloqueante) Planear(IEnumerable<Cita> citasAgenda, int inicio, int fin, int duracionPorDefecto, int limpieza = 0)
     {
-        int Duracion(Cita c) => c.Servicio?.DuracionMinutos ?? duracionPorDefecto;
+        // Cada cita ocupa su duración + el tiempo de limpieza
+        int Duracion(Cita c) => (c.Servicio?.DuracionMinutos ?? duracionPorDefecto) + limpieza;
+        fin += limpieza;
         var orden = citasAgenda.OrderBy(c => EstadosCitas.HoraAMinutos(c.Hora)).ToList();
 
         // Una cita que empieza antes y todavía no termina no se puede correr hacia adelante
