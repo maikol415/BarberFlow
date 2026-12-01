@@ -788,6 +788,20 @@ export function mensajeMisCitas(citas) {
 
 function linkCuenta() { return `${BASE_WEB_URL}/cuenta.html?b=${encodeURIComponent(BARBERIA_SLUG)}`; }
 
+// Respuesta a un SI que confirmó una o varias citas "Por confirmar"
+export function mensajeCitasConfirmadas(citas) {
+  const nombre = obtenerPrimerNombre(citas[0]?.nombreCliente);
+  if (citas.length === 1) {
+    const c = citas[0];
+    return `¡Listo ${nombre}! Tu cita quedó *confirmada* ✅\n\n` +
+      `${iconoCategoria(c.servicio)} ${c.servicio}\n📅 ${fechaLegible(c.fecha)} a las ${c.hora}\n\n` +
+      `¡Te esperamos! 💈`;
+  }
+  return `¡Listo ${nombre}! Tus ${citas.length} citas quedaron *confirmadas* ✅\n\n` +
+    citas.map(c => `${iconoCategoria(c.servicio)} ${c.servicio}\n📅 ${fechaLegible(c.fecha)} a las ${c.hora}`).join('\n\n') +
+    `\n\n¡Te esperamos! 💈`;
+}
+
 // Con varias citas: ¿cuál quiere reagendar o cancelar?
 export function mensajeElegirCita(citas, accion) {
   return `${accion === 'reagendar' ? '🔄' : '❌'} ¿Cuál cita quieres *${accion}*? Escribe su número:\n\n` +
@@ -1961,6 +1975,17 @@ async function atenderMensaje(sock, m) {
 
       // 3. CONFIRMACIÓN DE ASISTENCIA ("si", "confirmo", "asistiré"...): la cita pasa a Confirmada
       if (INTENCION.confirmar.test(textoN)) {
+        // Si tiene citas "Por confirmar" (puede haber reservado varias), un SI las confirma todas
+        const porConfirmar = ((await buscarMisCitasAsync()) || []).filter(c => c.estado === 'Pendiente');
+        if (porConfirmar.length) {
+          const confirmadas = [];
+          for (const c of porConfirmar) if (await cambiarEstadoCita(c.id, 'Confirmada')) confirmadas.push(c);
+          if (confirmadas.length) {
+            console.log(`[Confirmar] ${remitente} respondió SI: ${confirmadas.length} cita(s) confirmada(s) (${confirmadas.map(c => c.id).join(', ')}).`);
+            await enviarMensajeHumano(sock, remitente, mensajeCitasConfirmadas(confirmadas));
+            return;
+          }
+        }
         const cita = await buscarCitaClienteAsync();
         if (!cita) {
           await enviarMensajeHumano(sock, remitente, telSoloDigitos

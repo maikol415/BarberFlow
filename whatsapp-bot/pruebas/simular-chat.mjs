@@ -655,6 +655,34 @@ const sockCancela = {
 await procesarMensajeEntrante(sockCancela, { type: 'notify', messages: [{ key: { remoteJid: chatCancelaPausa.remoteJid, fromMe: false, id: `SIM${++contador}` }, message: { conversation: 'si' } }] });
 comprobar('"Sí, cancelar": el cliente recibe la confirmación aunque el barbero escriba al mismo tiempo', enviadosCancela.join(' '), ['cancelada correctamente']);
 
+// ---------- Varias citas "Por confirmar": un SI las confirma todas ----------
+const estadoDe = async id => (await (await fetch(`${API}/bot/${SLUG}/cita/${id}`, { headers: { 'X-Bot-Key': process.env.BOT_API_KEY } })).json()).estado;
+const telVarias = `+57305${base}`;
+const varias = { remoteJid: `${telVarias.replace(/\D/g, '')}@s.whatsapp.net` };
+const citasVarias = [];
+for (const [k, hora] of [[2, '10:00 AM'], [3, '11:00 AM'], [4, '12:00 PM']]) {
+  const fecha = diaHabil(k);
+  const c = await crearCita(telVarias, 'Andrés Varias', fecha, hora);
+  await manejarNotificarCita({ ...payloadBase, citaId: c.id, codigoReserva: c.codigoReserva, nombreCliente: 'Andrés Varias', telefonoCliente: telVarias, fecha, hora: c.hora });
+  citasVarias.push(c);
+}
+comprobar('Varias citas: las 3 quedan por confirmar', (await Promise.all(citasVarias.map(c => estadoDe(c.id)))).join(','), ['Pendiente,Pendiente,Pendiente']);
+r = await cliente(varias, 'Si');
+comprobar('Varias citas: un SI responde que las 3 quedaron confirmadas', r, ['Tus 3 citas quedaron *confirmadas*', citasVarias[0].hora, citasVarias[2].hora]);
+comprobar('Varias citas: las 3 quedaron Confirmada', (await Promise.all(citasVarias.map(c => estadoDe(c.id)))).join(','), ['Confirmada,Confirmada,Confirmada']);
+r = await cliente(varias, 'si');
+comprobar('Varias citas: otro SI dice que su cita está confirmada', r, ['confirmada']);
+// Una confirmada y otra más adelante por confirmar: el SI confirma la que faltaba
+const telMixto = `+57306${base}`;
+const mixto = { remoteJid: `${telMixto.replace(/\D/g, '')}@s.whatsapp.net` };
+const citaYa = await crearCita(telMixto, 'Mixto Prueba', diaHabil(2), '03:00 PM');
+const fechaFalta = diaHabil(5);
+const citaFalta = await crearCita(telMixto, 'Mixto Prueba', fechaFalta, '04:00 PM');
+await manejarNotificarCita({ ...payloadBase, citaId: citaFalta.id, codigoReserva: citaFalta.codigoReserva, nombreCliente: 'Mixto Prueba', telefonoCliente: telMixto, fecha: fechaFalta, hora: citaFalta.hora });
+r = await cliente(mixto, 'Sí');
+comprobar('Una confirmada y otra pendiente: el SI confirma la pendiente', r, ['Tu cita quedó *confirmada*', citaFalta.hora]);
+comprobar('Una confirmada y otra pendiente: ambas quedan Confirmada', `${await estadoDe(citaYa.id)},${await estadoDe(citaFalta.id)}`, ['Confirmada,Confirmada']);
+
 // ---------- El mismo mensaje llega dos veces: se responde una sola ----------
 const chatDoble = { remoteJid: `5731144${base}@s.whatsapp.net` };
 await cliente(chatDoble, 'Hola');

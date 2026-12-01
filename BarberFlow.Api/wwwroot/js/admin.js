@@ -641,8 +641,13 @@ function renderTablaCitas() {
 function tarjetaCitaAdmin(c) {
   const phoneClean = String(c.telefonoCliente || '').replace(/[^0-9]/g, '');
   const [textoEstado, claseEstado, iconoEstado] = ESTADOS_CITA[c.estado] || [c.estado, ESTADOS_CITA.Confirmada[1], 'circle'];
+  const quitar = `<button onclick="eliminarOMoverNoConfirmada(${c.id})" title="No vino / quitar de la agenda" class="p-2 rounded-lg text-gray-500 hover:text-red-300 hover:bg-red-500/10 transition"><i data-lucide="x" class="w-4 h-4"></i></button>`;
+  // "Por confirmar": el barbero la puede confirmar él mismo (p. ej. el cliente le avisó por otro lado)
+  const confirmarBtn = subTabActual === 'activas' && c.estado === 'Pendiente'
+    ? `<button onclick="confirmarCitaPanel(${c.id})" title="Confirmar esta cita" class="mt-2 inline-flex items-center gap-1 text-[11px] px-2.5 py-1.5 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/20 font-semibold transition"><i data-lucide="check" class="w-3.5 h-3.5"></i> Confirmar cita</button>`
+    : '';
   const acciones = subTabActual === 'activas'
-    ? `<button onclick="eliminarOMoverNoConfirmada(${c.id})" title="No vino / quitar de la agenda" class="p-2 rounded-lg text-gray-500 hover:text-red-300 hover:bg-red-500/10 transition"><i data-lucide="x" class="w-4 h-4"></i></button>`
+    ? quitar
     : subTabActual === 'noconfirmadas'
       ? `<div class="flex flex-col sm:flex-row gap-1.5">
           <button onclick="reactivarCita(${c.id})" class="text-xs px-2.5 py-1.5 rounded-lg bg-blue-600/20 text-blue-300 border border-blue-500/30 font-semibold">Reactivar</button>
@@ -671,6 +676,7 @@ function tarjetaCitaAdmin(c) {
           </a>
           <span class="font-bold text-white whitespace-nowrap">$ ${Number(c.total || 0).toLocaleString('es-CO')}</span>
         </div>
+        ${confirmarBtn}
       </div>
       ${acciones}
     </div>`;
@@ -699,6 +705,20 @@ async function eliminarOMoverNoConfirmada(id) {
     if (res.ok) cargarCitas();
   } catch (err) {
     avisar('Error al actualizar cita.');
+  }
+}
+
+async function confirmarCitaPanel(id) {
+  try {
+    const res = await fetch(`/api/admin/citas/${id}/estado`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ estado: 'Confirmada' })
+    });
+    if (res.ok) { avisar('Cita confirmada ✅'); cargarCitas(); }
+    else avisar('No se pudo confirmar la cita.');
+  } catch (err) {
+    avisar('Error al confirmar la cita.');
   }
 }
 
