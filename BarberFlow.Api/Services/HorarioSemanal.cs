@@ -66,11 +66,7 @@ public static class HorarioSemanal
     {
         var horario = DeMiembro(miembro) ?? DeBarberia(b);
         if (!horario.TryGetValue(((int)dia).ToString(), out var d) || d.Cerrado) return new List<Rango>();
-        return d.Rangos
-            .Select(r => new Rango(EstadosCitas.HoraAMinutos(r.Desde), EstadosCitas.HoraAMinutos(r.Hasta)))
-            .Where(r => r.Hasta > r.Desde)
-            .OrderBy(r => r.Desde)
-            .ToList();
+        return ARangos(d);
     }
 
     /// <summary>¿Una cita de [inicio, fin) cabe en alguno de los rangos? (15 min de tolerancia al cierre, como antes)</summary>
@@ -91,27 +87,75 @@ public static class HorarioSemanal
         for (var d = 0; d <= 6; d++)
         {
             var dia = h.TryGetValue(d.ToString(), out var x) ? x : new DiaDto { Cerrado = true };
-            if (dia.Cerrado) { limpio[d.ToString()] = new DiaDto { Cerrado = true }; continue; }
-            if (dia.Rangos.Count == 0) return (null, $"El {nombres[d]} está abierto pero no tiene horas. Agrega un rango o márcalo como cerrado.");
-            if (dia.Rangos.Count > 4) return (null, $"El {nombres[d]} tiene demasiados rangos (máximo 4).");
-            var rangos = new List<RangoDto>();
-            foreach (var r in dia.Rangos)
-            {
-                if (!FormatoHora.IsMatch(r.Desde ?? "") || !FormatoHora.IsMatch(r.Hasta ?? ""))
-                    return (null, $"Revisa las horas del {nombres[d]}.");
-                if (EstadosCitas.HoraAMinutos(r.Hasta) <= EstadosCitas.HoraAMinutos(r.Desde))
-                    return (null, $"En el {nombres[d]}, la hora final debe ser después de la inicial ({r.Desde}–{r.Hasta}).");
-                rangos.Add(new RangoDto { Desde = r.Desde, Hasta = r.Hasta });
-            }
-            rangos = rangos.OrderBy(r => EstadosCitas.HoraAMinutos(r.Desde)).ToList();
-            for (var i = 1; i < rangos.Count; i++)
-                if (EstadosCitas.HoraAMinutos(rangos[i].Desde) < EstadosCitas.HoraAMinutos(rangos[i - 1].Hasta))
-                    return (null, $"En el {nombres[d]} hay rangos que se cruzan ({rangos[i - 1].Desde}–{rangos[i - 1].Hasta} y {rangos[i].Desde}–{rangos[i].Hasta}).");
-            limpio[d.ToString()] = new DiaDto { Cerrado = false, Rangos = rangos };
+            var (diaLimpio, error) = ValidarDia(dia, $"el {nombres[d]}");
+            if (error != null) return (null, error);
+            limpio[d.ToString()] = diaLimpio!;
         }
         if (limpio.Values.All(d => d.Cerrado)) return (null, "Debe quedar al menos un día abierto.");
         return (JsonSerializer.Serialize(limpio, Json), null);
     }
+
+    /// <summary>Valida los rangos de un día ("el lunes", "el 23 de diciembre") y los deja ordenados.</summary>
+    public static (DiaDto? Dia, string? Error) ValidarDia(DiaDto dia, string nombre)
+    {
+        if (dia.Cerrado) return (new DiaDto { Cerrado = true }, null);
+        var rangosIn = dia.Rangos ?? new List<RangoDto>();
+        var Nombre = char.ToUpper(nombre[0]) + nombre[1..];
+        if (rangosIn.Count == 0) return (null, $"{Nombre} está abierto pero no tiene horas. Agrega un rango o márcalo como cerrado.");
+        if (rangosIn.Count > 4) return (null, $"{Nombre} tiene demasiados rangos (máximo 4).");
+        var rangos = new List<RangoDto>();
+        foreach (var r in rangosIn)
+        {
+            if (!FormatoHora.IsMatch(r.Desde ?? "") || !FormatoHora.IsMatch(r.Hasta ?? ""))
+                return (null, $"Revisa las horas de {nombre}.".Replace("de el ", "del "));
+            if (EstadosCitas.HoraAMinutos(r.Hasta) <= EstadosCitas.HoraAMinutos(r.Desde))
+                return (null, $"En {nombre}, la hora final debe ser después de la inicial ({r.Desde}–{r.Hasta}).");
+            rangos.Add(new RangoDto { Desde = r.Desde, Hasta = r.Hasta });
+        }
+        rangos = rangos.OrderBy(r => EstadosCitas.HoraAMinutos(r.Desde)).ToList();
+        for (var i = 1; i < rangos.Count; i++)
+            if (EstadosCitas.HoraAMinutos(rangos[i].Desde) < EstadosCitas.HoraAMinutos(rangos[i - 1].Hasta))
+                return (null, $"En {nombre} hay rangos que se cruzan ({rangos[i - 1].Desde}–{rangos[i - 1].Hasta} y {rangos[i].Desde}–{rangos[i].Hasta}).");
+        return (new DiaDto { Cerrado = false, Rangos = rangos }, null);
+    }
+
+    // ----- Días especiales: el horario de una fecha puntual (ej. 23 de diciembre de 7 a. m. a 10 p. m.) -----
+    // Reemplaza el horario semanal de esa fecha para toda la barbería (y todos sus barberos).
+
+    /// <summary>Todos los días especiales guardados ("yyyy-MM-dd" -> horario de ese día).</summary>
+    public static SortedDictionary<string, DiaDto> Especiales(Barberia b)
+    {
+        if (string.IsNullOrWhiteSpace(b.DiasEspeciales)) return new SortedDictionary<string, DiaDto>(StringComparer.Ordinal);
+        try
+        {
+            var d = JsonSerializer.Deserialize<Dictionary<string, DiaDto>>(b.DiasEspeciales, Json) ?? new();
+            return new SortedDictionary<string, DiaDto>(d, StringComparer.Ordinal);
+        }
+        catch (JsonException) { return new SortedDictionary<string, DiaDto>(StringComparer.Ordinal); }
+    }
+
+    /// <summary>Los días especiales de hoy en adelante.</summary>
+    public static SortedDictionary<string, DiaDto> EspecialesVigentes(Barberia b, string hoy) =>
+        new(Especiales(b).Where(kv => string.CompareOrdinal(kv.Key, hoy) >= 0).ToDictionary(kv => kv.Key, kv => kv.Value), StringComparer.Ordinal);
+
+    public static void GuardarEspeciales(Barberia b, IDictionary<string, DiaDto> especiales) =>
+        b.DiasEspeciales = especiales.Count == 0 ? "" : JsonSerializer.Serialize(especiales, Json);
+
+    /// <summary>Rangos de una fecha concreta: su día especial si tiene uno; si no, el horario semanal (o el del barbero).</summary>
+    public static List<Rango> RangosDeFecha(Barberia b, MiembroEquipo? miembro, string fecha)
+    {
+        if (Especiales(b).TryGetValue(fecha, out var especial))
+            return especial.Cerrado ? new List<Rango>() : ARangos(especial);
+        if (!DateTime.TryParseExact(fecha, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var dia)) return new List<Rango>();
+        return RangosDelDia(b, miembro, dia.DayOfWeek);
+    }
+
+    private static List<Rango> ARangos(DiaDto d) => d.Rangos
+        .Select(r => new Rango(EstadosCitas.HoraAMinutos(r.Desde), EstadosCitas.HoraAMinutos(r.Hasta)))
+        .Where(r => r.Hasta > r.Desde)
+        .OrderBy(r => r.Desde)
+        .ToList();
 
     /// <summary>Para los campos antiguos (hora de apertura/cierre y días laborales), que todavía usan otras partes.</summary>
     public static (string Apertura, string Cierre, string Dias) Resumen(Dictionary<string, DiaDto> h)

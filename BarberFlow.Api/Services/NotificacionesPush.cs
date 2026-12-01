@@ -355,8 +355,8 @@ public class ResumenMatutinoService : BackgroundService
         if (barberia == null) return null;
 
         var cerradoTodoElDia = barberia.Bloqueos.Any(x => string.IsNullOrEmpty(x.Hora) || x.Hora == "TODO_EL_DIA");
-        var abre = HorarioSemanal.RangosDelDia(barberia, null, ahora.DayOfWeek).Count > 0
-                   || barberia.Miembros.Any(m => HorarioSemanal.RangosDelDia(barberia, m, ahora.DayOfWeek).Count > 0);
+        var abre = HorarioSemanal.RangosDeFecha(barberia, null, hoy).Count > 0
+                   || barberia.Miembros.Any(m => HorarioSemanal.RangosDeFecha(barberia, m, hoy).Count > 0);
 
         var citas = (await db.Citas
                 .Include(c => c.Servicio)

@@ -661,18 +661,37 @@ const minutosATextoBot = min => {
 //   "Todos los días: 11:00 a. m. – 9:00 p. m."  o  "Lunes a viernes: 9:00 a. m. – 7:00 p. m.\nSábado: … \nDomingo: cerrado"
 // Si no hay horario por días se usa hora de apertura/cierre y días laborales; como último recurso, el texto escrito a mano.
 const NOMBRES_DIA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+// { cerrado, rangos: [{ desde, hasta }] } -> "9:00 a. m. – 12:00 p. m. y 2:00 p. m. – 8:00 p. m." o "cerrado"
+function textoRangosDia(dia) {
+  const rangos = (dia?.cerrado ? [] : (dia?.rangos || []))
+    .map(r => [horaAMinutos(r.desde), horaAMinutos(r.hasta)])
+    .filter(([a, b]) => a !== null && b !== null && b > a)
+    .sort((x, y) => x[0] - y[0]);
+  return rangos.length ? rangos.map(([a, b]) => `${minutosATextoBot(a)} – ${minutosATextoBot(b)}`).join(' y ') : 'cerrado';
+}
+const fechaHoyBogota = (ahoraMs = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date(ahoraMs));
+
+// Días con horario especial de las próximas semanas (los que el barbero puso en Horarios → Días especiales)
+//   "📅 *Días con horario especial:*\n• Miércoles, 23 de diciembre: 7:00 a. m. – 10:00 p. m."
+export function textoDiasEspeciales(barberia, ahoraMs = Date.now()) {
+  const hoy = fechaHoyBogota(ahoraMs);
+  const limite = fechaHoyBogota(ahoraMs + 45 * 86400000);
+  const lista = Object.entries(barberia?.diasEspeciales || {})
+    .filter(([f]) => f >= hoy && f <= limite)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(0, 6);
+  if (!lista.length) return '';
+  return `📅 *Días con horario especial:*\n` + lista.map(([f, d]) => {
+    const fecha = fechaLegible(f);
+    return `• ${fecha.charAt(0).toUpperCase() + fecha.slice(1)}: ${textoRangosDia(d)}`;
+  }).join('\n');
+}
 export function textoHorario(barberia) {
   let semanal = barberia?.horarioSemanal;
   if (typeof semanal === 'string') { try { semanal = JSON.parse(semanal); } catch { semanal = null; } }
   const textoDia = (d) => {
     const dia = semanal?.[String(d)];
-    if (dia) {
-      const rangos = (dia.cerrado ? [] : (dia.rangos || []))
-        .map(r => [horaAMinutos(r.desde), horaAMinutos(r.hasta)])
-        .filter(([a, b]) => a !== null && b !== null && b > a)
-        .sort((x, y) => x[0] - y[0]);
-      return rangos.length ? rangos.map(([a, b]) => `${minutosATextoBot(a)} – ${minutosATextoBot(b)}`).join(' y ') : 'cerrado';
-    }
+    if (dia) return textoRangosDia(dia);
     const laborales = String(barberia?.diasLaborales ?? '').split(',').map(s => s.trim()).filter(Boolean);
     const abre = horaAMinutos(barberia?.horaApertura), cierra = horaAMinutos(barberia?.horaCierre);
     if (!laborales.length || abre === null || cierra === null) return null;
@@ -701,6 +720,10 @@ export function avisoDeHoy(barberia, ahoraMs = Date.now()) {
   const deHoy = (barberia?.bloqueos || []).filter(b => b.fecha === hoy);
   const diaCompleto = deHoy.find(b => !b.hora || b.hora === 'TODO_EL_DIA');
   if (diaCompleto) return `🚫 *Hoy no atendemos*${diaCompleto.motivo ? `: ${diaCompleto.motivo}` : ''}. Puedes reservar para otro día.`;
+  // Hoy es un día especial: se avisa su horario (o que hoy no se atiende)
+  const especial = barberia?.diasEspeciales?.[hoy];
+  if (especial && textoRangosDia(especial) === 'cerrado') return `🚫 *Hoy no atendemos.* Puedes reservar para otro día.`;
+  const lineaEspecial = especial ? `📅 *Hoy tenemos horario especial:* ${textoRangosDia(especial)}` : '';
   const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ahoraMs)).split(':').map(Number);
   const ahoraMin = hh * 60 + mm;
   const descansos = deHoy.map(b => {
@@ -711,7 +734,8 @@ export function avisoDeHoy(barberia, ahoraMs = Date.now()) {
     if (fin <= ahoraMin) return null; // ese descanso ya pasó
     return `${b.motivo || 'Descanso'} ${minutosATextoBot(ini)} – ${minutosATextoBot(fin)}`;
   }).filter(Boolean);
-  return descansos.length ? `☕ *Hoy tenemos descanso:* ${descansos.join('; ')}` : '';
+  const lineaDescanso = descansos.length ? `☕ *Hoy tenemos descanso:* ${descansos.join('; ')}` : '';
+  return [lineaEspecial, lineaDescanso].filter(Boolean).join('\n');
 }
 
 // ----------------- TEXTOS DEL BOT -----------------
@@ -2138,6 +2162,7 @@ async function atenderMensaje(sock, m) {
         const ubi = `📍 *Dónde estamos*\n\n` +
           `${barberia.direccion || 'Escríbenos y te compartimos la ubicación.'}${mapa}\n\n` +
           (horario ? `🕘 *Horario:*${horario.includes('\n') ? '\n' : ' '}${horario}\n\n` : '') +
+          (textoDiasEspeciales(barberia) ? `${textoDiasEspeciales(barberia)}\n\n` : '') +
           (avisoDeHoy(barberia) ? `${avisoDeHoy(barberia)}\n\n` : '') +
           `📅 Reserva y evita la fila: ${linkReservas()}\n\n` +
           `_Responde *0* para volver al menú._`;

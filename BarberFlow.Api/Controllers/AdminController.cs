@@ -65,6 +65,7 @@ public class AdminController : ControllerBase
                 barberia.PortadaUrl,
                 barberia.PortadaPosicion,
                 HorarioSemanal = HorarioSemanal.DeBarberia(barberia),
+                DiasEspeciales = HorarioSemanal.EspecialesVigentes(barberia, EstadosCitas.AhoraColombia().ToString("yyyy-MM-dd")),
                 barberia.DiasMaximoReserva,
                 barberia.HorasLimiteCancelar,
                 barberia.HorarioTexto,
@@ -674,6 +675,89 @@ public class AdminController : ControllerBase
 
         var afectadas = await CitasDentroDelBloqueo(barberia, new List<string> { bloqueo.Fecha }, hora);
         return Ok(new { bloqueo, citasAfectadas = afectadas, avisoPorWhatsApp = PublicController.BotAtiende(barberia) });
+    }
+
+    // ----- Días especiales: el horario de una fecha puntual (ej. 23 de diciembre de 7:00 a. m. a 10:00 p. m.) -----
+    private static readonly string[] MesesEs = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
+
+    [HttpPut("dias-especiales/{fecha}")]
+    public async Task<IActionResult> GuardarDiaEspecial(string fecha, [FromBody] DiaEspecialDto dto)
+    {
+        var barberia = await _context.Barberias.FindAsync(ObtenerBarberiaId());
+        if (barberia == null) return NotFound();
+        if (!DateTime.TryParseExact(fecha, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var dia))
+            return BadRequest(new { message = "La fecha no es válida." });
+        var hoy = EstadosCitas.AhoraColombia().Date;
+        if (dia < hoy) return BadRequest(new { message = "Esa fecha ya pasó." });
+        if (dia > hoy.AddDays(366)) return BadRequest(new { message = "Elige una fecha dentro del próximo año." });
+
+        var (limpio, error) = HorarioSemanal.ValidarDia(
+            new HorarioSemanal.DiaDto { Cerrado = dto.Cerrado, Rangos = dto.Rangos ?? new() },
+            $"el {dia.Day} de {MesesEs[dia.Month - 1]}");
+        if (error != null) return BadRequest(new { message = error });
+
+        // Se guardan solo los de hoy en adelante (los pasados ya no sirven)
+        var especiales = HorarioSemanal.EspecialesVigentes(barberia, hoy.ToString("yyyy-MM-dd"));
+        if (!especiales.ContainsKey(fecha) && especiales.Count >= 60)
+            return BadRequest(new { message = "Tienes demasiados días especiales guardados (máximo 60). Quita alguno." });
+        var rangosAntes = HorarioSemanal.RangosDeFecha(barberia, null, fecha);
+        especiales[fecha] = limpio!;
+        HorarioSemanal.GuardarEspeciales(barberia, especiales);
+        await _context.SaveChangesAsync();
+
+        // Si ahora hay horas que antes no había, avisar a la lista de espera de ese día
+        var rangosAhora = HorarioSemanal.RangosDeFecha(barberia, null, fecha);
+        if (rangosAhora.Any(r => !rangosAntes.Any(a => a.Desde <= r.Desde && a.Hasta >= r.Hasta)))
+            ListaEsperaAvisos.TurnoLiberado(barberia.Id, fecha, null, null);
+
+        var fuera = await CitasFueraDeHorario(barberia, fecha);
+        return Ok(new
+        {
+            diasEspeciales = HorarioSemanal.EspecialesVigentes(barberia, hoy.ToString("yyyy-MM-dd")),
+            citasAfectadas = fuera,
+            avisoPorWhatsApp = PublicController.BotAtiende(barberia)
+        });
+    }
+
+    [HttpDelete("dias-especiales/{fecha}")]
+    public async Task<IActionResult> QuitarDiaEspecial(string fecha)
+    {
+        var barberia = await _context.Barberias.FindAsync(ObtenerBarberiaId());
+        if (barberia == null) return NotFound();
+        var hoy = EstadosCitas.AhoraColombia().ToString("yyyy-MM-dd");
+        var especiales = HorarioSemanal.EspecialesVigentes(barberia, hoy);
+        especiales.Remove(fecha);
+        HorarioSemanal.GuardarEspeciales(barberia, especiales);
+        await _context.SaveChangesAsync();
+        // Vuelve el horario normal de ese día
+        ListaEsperaAvisos.TurnoLiberado(barberia.Id, fecha, null, null);
+        var fuera = await CitasFueraDeHorario(barberia, fecha);
+        return Ok(new { diasEspeciales = especiales, citasAfectadas = fuera, avisoPorWhatsApp = PublicController.BotAtiende(barberia) });
+    }
+
+    // Citas activas de esa fecha que ya no caben en su horario (el panel ofrece avisarles para que reagenden)
+    private async Task<List<object>> CitasFueraDeHorario(Barberia barberia, string fecha)
+    {
+        var miembros = await _context.Miembros.Where(m => m.BarberiaId == barberia.Id).ToListAsync();
+        var ahora = EstadosCitas.AhoraColombia();
+        var citas = await _context.Citas.Include(c => c.Servicio).Include(c => c.MiembroEquipo)
+            .Where(c => c.BarberiaId == barberia.Id && c.Fecha == fecha
+                        && (c.Estado == EstadosCitas.Pendiente || c.Estado == EstadosCitas.Confirmada))
+            .ToListAsync();
+        return citas
+            .Where(c =>
+            {
+                var inicio = EstadosCitas.InicioCita(c.Fecha, c.Hora);
+                if (inicio == null || inicio.Value <= ahora) return false;
+                var ci = EstadosCitas.HoraAMinutos(c.Hora);
+                var cf = ci + (c.Servicio?.DuracionMinutos ?? barberia.IntervaloMinutos);
+                var miembro = miembros.FirstOrDefault(m => m.Id == c.MiembroEquipoId);
+                return !HorarioSemanal.Cabe(HorarioSemanal.RangosDeFecha(barberia, miembro, fecha), ci, cf);
+            })
+            .OrderBy(c => EstadosCitas.HoraAMinutos(c.Hora))
+            .Select(c => (object)new { c.Id, c.NombreCliente, c.Fecha, c.Hora, Servicio = c.Servicio?.Nombre ?? "", Barbero = c.MiembroEquipo != null ? c.MiembroEquipo.Nombre : "" })
+            .ToList();
     }
 
     // "13:00-14:30": la hora final debe ser después de la inicial (en el celular es fácil elegir 2:30 a. m. en vez de p. m.)

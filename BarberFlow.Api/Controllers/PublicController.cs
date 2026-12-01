@@ -299,6 +299,7 @@ public class PublicController : ControllerBase
                 barberia.MinutosLimpieza,
                 barberia.MinutosAnticipacion,
                 HorarioSemanal = HorarioSemanal.DeBarberia(barberia),
+                DiasEspeciales = HorarioSemanal.EspecialesVigentes(barberia, FechaHoyColombia()),
                 barberia.DiasMaximoReserva,
                 barberia.HorasLimiteCancelar,
                 barberia.RecordatoriosActivos,
@@ -464,10 +465,9 @@ public class PublicController : ControllerBase
             .Where(c => c.BarberiaId == barberia.Id && c.Fecha == dto.Fecha && c.Estado != "Cancelada" && c.Estado != "No Confirmada")
             .ToListAsync();
 
-        // Horario del día: el de cada barbero si tiene uno propio, si no el de la barbería
-        var diaSemana = DateTime.ParseExact(dto.Fecha, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture).DayOfWeek;
+        // Horario del día: si la fecha es un día especial, ese; si no, el de cada barbero (si tiene uno propio) o el de la barbería
         bool AtiendeA(MiembroEquipo? m) =>
-            esBarberoDeEstaBarberia || HorarioSemanal.Cabe(HorarioSemanal.RangosDelDia(barberia, m, diaSemana), nuevoTurnoInicio, nuevoTurnoFin);
+            esBarberoDeEstaBarberia || HorarioSemanal.Cabe(HorarioSemanal.RangosDeFecha(barberia, m, dto.Fecha), nuevoTurnoInicio, nuevoTurnoFin);
 
         // ¿Choca con alguna cita? miembroId = null revisa todas (barbería de una sola silla).
         // Con un barbero concreto, solo chocan sus citas y las que no tienen barbero asignado.

@@ -118,6 +118,8 @@ public record BloqueoDto(
 );
 
 public record EditarBloqueoDto(string? Hora, string? Motivo);
+// Horario de una fecha puntual: cerrado, o uno o varios rangos "HH:mm"
+public record DiaEspecialDto(bool Cerrado, List<BarberFlow.Api.Services.HorarioSemanal.RangoDto>? Rangos);
 
 public record AvisarImprevistoDto(List<int> CitaIds, string? Motivo);
 

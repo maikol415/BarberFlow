@@ -86,6 +86,7 @@ async function cargarPerfil() {
     // Horario por día (y por barbero) y reglas de reserva
     pintarEditorHorario();
     pintarReglasReserva();
+    renderDiasEspeciales();
 
     renderListaServicios(barberiaActual.servicios || []);
     renderListaMiembros(barberiaActual.miembros || []);
@@ -1156,6 +1157,126 @@ async function guardarHorario() {
     avisar('Error al conectar con el servidor.', 'error');
   } finally {
     boton.disabled = false;
+  }
+}
+
+// ----- Días especiales: el horario de una fecha puntual (ej. 31 de diciembre de 7 a. m. a 10 p. m., o cerrado) -----
+// Horario semanal normal de esa fecha (sin contar el día especial)
+function rangosNormalesDe(iso) {
+  const d = TurnosBF.horarioBarberia(barberiaActual || {})[String(TurnosBF.diaSemana(iso))];
+  if (!d || d.cerrado) return [];
+  return (d.rangos || []).map(r => ({ ini: TurnosBF.aMinutos(r.desde), fin: TurnosBF.aMinutos(r.hasta) }))
+    .filter(r => r.fin > r.ini).sort((a, b) => a.ini - b.ini);
+}
+const textoRangosPanel = rangos => rangos.length
+  ? rangos.map(r => `${TurnosBF.minutosATexto(r.ini)} – ${TurnosBF.minutosATexto(r.fin)}`).join(' y ')
+  : 'cerrado';
+const rangosDeEspecial = d => d.cerrado ? [] : (d.rangos || [])
+  .map(r => ({ ini: TurnosBF.aMinutos(r.desde), fin: TurnosBF.aMinutos(r.hasta) })).sort((a, b) => a.ini - b.ini);
+const fechaLargaMayus = iso => { const f = fechaLarga(iso); return f.charAt(0).toUpperCase() + f.slice(1); };
+
+function alCambiarFechaEspecial() {
+  const iso = document.getElementById('esp-fecha').value;
+  const nota = document.getElementById('esp-normal');
+  if (!iso) { nota.textContent = ''; return; }
+  const ya = (barberiaActual?.diasEspeciales || {})[iso];
+  const normal = rangosNormalesDe(iso);
+  nota.textContent = `Normalmente ese día: ${textoRangosPanel(normal)}` + (ya ? ' · Ya tiene un horario especial: lo que guardes lo reemplaza.' : '');
+  // Se llena con lo que ya tiene ese día (o su horario normal) para solo ajustar
+  const base = ya ? rangosDeEspecial(ya) : normal;
+  document.getElementById('esp-cerrado').checked = !!ya?.cerrado;
+  if (base.length) {
+    document.getElementById('esp-desde').value = minutosAHhmm(base[0].ini);
+    document.getElementById('esp-hasta').value = minutosAHhmm(base[base.length - 1].fin);
+  }
+  alternarCerradoEspecial();
+}
+
+function alternarCerradoEspecial() {
+  const cerrado = document.getElementById('esp-cerrado').checked;
+  document.querySelectorAll('#form-dia-especial .esp-horas').forEach(el => el.classList.toggle('hidden', cerrado));
+  document.getElementById('btn-guardar-especial').textContent = cerrado ? 'Guardar: ese día no abro' : 'Guardar día especial';
+}
+
+function renderDiasEspeciales() {
+  const cont = document.getElementById('lista-dias-especiales');
+  if (!cont) return;
+  const fecha = document.getElementById('esp-fecha');
+  if (fecha) fecha.min = TurnosBF.ahoraBogota().iso;
+  const dias = Object.entries(barberiaActual?.diasEspeciales || {}).sort(([a], [b]) => a.localeCompare(b));
+  if (!dias.length) {
+    cont.innerHTML = '<p class="text-[11px] text-gray-500">Todavía no tienes días especiales.</p>';
+    return;
+  }
+  cont.innerHTML = `<p class="text-xs font-semibold text-gray-400">Próximos días especiales</p>` + dias.map(([iso, d]) => {
+    const especial = rangosDeEspecial(d);
+    return `
+      <div class="flex items-center gap-3 p-3 rounded-xl bg-gray-950/60 border border-gray-800">
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-bold text-white">${escapeHtml(fechaLargaMayus(iso))}</p>
+          <p class="text-xs mt-0.5 ${especial.length ? 'text-emerald-300' : 'text-red-300'}">${especial.length ? `🕘 ${escapeHtml(textoRangosPanel(especial))}` : '🚫 Ese día no abre'}</p>
+          <p class="text-[11px] text-gray-500 mt-0.5">Normalmente: ${escapeHtml(textoRangosPanel(rangosNormalesDe(iso)))}</p>
+        </div>
+        <div class="flex flex-col gap-1 flex-shrink-0">
+          <button type="button" onclick="editarDiaEspecial('${iso}')" class="text-xs px-2.5 py-1.5 rounded-lg bg-blue-600/20 text-blue-300 border border-blue-500/30 font-semibold">✏️ Cambiar</button>
+          <button type="button" onclick="quitarDiaEspecial('${iso}')" class="text-xs px-2.5 py-1.5 rounded-lg text-gray-400 hover:text-red-300 font-semibold">Quitar</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function editarDiaEspecial(iso) {
+  document.getElementById('esp-fecha').value = iso;
+  alCambiarFechaEspecial();
+  document.getElementById('form-dia-especial').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+async function guardarDiaEspecial(e) {
+  e.preventDefault();
+  const iso = document.getElementById('esp-fecha').value;
+  const cerrado = document.getElementById('esp-cerrado').checked;
+  const desde = document.getElementById('esp-desde').value;
+  const hasta = document.getElementById('esp-hasta').value;
+  if (!iso) return avisar('Elige la fecha.', 'error');
+  if (!cerrado && (!desde || !hasta || TurnosBF.aMinutos(hasta) <= TurnosBF.aMinutos(desde)))
+    return avisar('La hora de cierre debe ser después de la de apertura. Revisa si quedó a. m. en vez de p. m.', 'error');
+  const boton = document.getElementById('btn-guardar-especial');
+  boton.disabled = true;
+  try {
+    const res = await fetch(`/api/admin/dias-especiales/${iso}`, {
+      method: 'PUT', headers: getAuthHeaders(),
+      body: JSON.stringify({ cerrado, rangos: cerrado ? [] : [{ desde, hasta }] })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return avisar(data.message || 'No se pudo guardar el día especial.', 'error');
+    barberiaActual.diasEspeciales = data.diasEspeciales || {};
+    renderDiasEspeciales();
+    avisar(cerrado
+      ? `Listo: el ${fechaLarga(iso)} no abres. Tus clientes ya no pueden reservar ese día.`
+      : `Listo: el ${fechaLarga(iso)} abres de ${TurnosBF.minutosATexto(TurnosBF.aMinutos(desde))} a ${TurnosBF.minutosATexto(TurnosBF.aMinutos(hasta))}. Tus clientes ya pueden reservar en esas horas.`);
+    document.getElementById('form-dia-especial').reset();
+    document.getElementById('esp-normal').textContent = '';
+    alternarCerradoEspecial();
+    await ofrecerAvisarCitasAfectadas(data, 'Cambio de horario');
+  } catch (err) {
+    avisar('Error al conectar con el servidor.', 'error');
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+async function quitarDiaEspecial(iso) {
+  if (!(await confirmar(`¿Quitar el horario especial del ${fechaLarga(iso)}? Ese día vuelve a su horario normal (${textoRangosPanel(rangosNormalesDe(iso))}).`))) return;
+  try {
+    const res = await fetch(`/api/admin/dias-especiales/${iso}`, { method: 'DELETE', headers: getAuthHeaders() });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return avisar(data.message || 'No se pudo quitar.', 'error');
+    barberiaActual.diasEspeciales = data.diasEspeciales || {};
+    renderDiasEspeciales();
+    avisar(`El ${fechaLarga(iso)} vuelve a su horario normal.`);
+    await ofrecerAvisarCitasAfectadas(data, 'Cambio de horario');
+  } catch (err) {
+    avisar('Error al conectar con el servidor.', 'error');
   }
 }
 

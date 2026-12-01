@@ -52,9 +52,12 @@
     return horarioBarberia(b);
   }
 
+  // Día especial (ej. 23 de diciembre de 7 a. m. a 10 p. m.): reemplaza el horario semanal de esa fecha para todos
+  const diaEspecial = (b, iso) => (b.diasEspeciales && b.diasEspeciales[iso]) || null;
+
   // [{ ini, fin }] en minutos del día
   function rangosDelDia(b, iso, barberoId = null) {
-    const d = horarioDe(b, barberoId)[String(diaSemana(iso))];
+    const d = diaEspecial(b, iso) || horarioDe(b, barberoId)[String(diaSemana(iso))];
     if (!d || d.cerrado) return [];
     return (d.rangos || []).map(r => ({ ini: aMinutos(r.desde), fin: aMinutos(r.hasta) }))
       .filter(r => r.fin > r.ini).sort((x, y) => x.ini - y.ini);
@@ -129,7 +132,7 @@
   }
 
   window.TurnosBF = {
-    calcular, diaLaborable, diaCerrado, rangosDelDia, horarioBarberia, horarioDe, ahoraBogota,
+    calcular, diaLaborable, diaCerrado, rangosDelDia, diaEspecial, horarioBarberia, horarioDe, ahoraBogota,
     sumarDias, diaSemana, aMinutos, minutosATexto, minutosAValor, variosBarberos
   };
 })();
