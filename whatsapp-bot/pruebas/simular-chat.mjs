@@ -31,6 +31,7 @@ const {
   asegurarOpcionReagendar,
   horasDeRecordatorio,
   plantillaRecordatorioDelDia,
+  versionMasNueva,
   aplicarPlantilla,
   respuestaAgradecimiento,
   manejarNotificarImprevisto,
@@ -325,6 +326,7 @@ txtRec = aplicarPlantilla(plantillaRecordatorioDelDia('Tu cita es hoy a las {hor
 comprobar('"es hoy" en una cita de 2 días después', txtRec, ['Tu cita es el miércoles, 2 de diciembre a las 12:40pm']);
 txtRec = aplicarPlantilla(plantillaRecordatorioDelDia('Cita {cuando} — {fecha} {hora}', false, true), { ...datosRec, cuando: 'de mañana' });
 comprobar('Plantilla con {cuando} y {fecha}: no repite la fecha', txtRec, ['Cita de mañana — miércoles, 2 de diciembre 12:40pm']);
+comprobar('Versión de WhatsApp de respaldo: usa la más nueva', String(versionMasNueva(null, [2, 3000, 5], undefined, [2, 3000, 9], [2, 3000, 7])), ['2,3000,9']);
 comprobar('Recordatorios: barberías sin la opción nueva usan la anterior', horasDeRecordatorio({ horasRecordatorio: 3 }).join(','), ['3']);
 enviados.length = 0;
 let recordados = await revisarRecordatorios(mediodia - 22 * 3600000);

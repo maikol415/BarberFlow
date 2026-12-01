@@ -1383,12 +1383,45 @@ export function revisionDeSw(texto) {
   const m = String(texto || '').match(/\\?"client_revision\\?":\s*(\d+)/);
   return m ? Number(m[1]) : null;
 }
-async function versionWhatsAppWeb() {
+// Si WhatsApp Web no responde (p. ej. 429 "demasiadas peticiones" justo después de un deploy, con la IP nueva de
+// Render), se usa la más nueva entre: la última que funcionó (guardada con la sesión, sobrevive deploys), la que
+// publica Baileys en GitHub y una de respaldo escrita aquí. Así el bot no cae en la versión vieja y el 405.
+const VERSION_WA_RESPALDO = [2, 3000, 1056755207]; // vigente el 1 de diciembre de 2026
+const CLAVE_VERSION_WA = 'bf-wa-version';
+export function versionMasNueva(...versiones) {
+  return versiones.filter(v => Array.isArray(v) && v.length === 3 && v.every(Number.isInteger))
+    .sort((a, b) => b[2] - a[2])[0] || null;
+}
+async function versionGuardadaWa(claves) {
+  try { return leerVersionWaFija((await claves?.get(CLAVE_VERSION_WA, ['ultima']))?.ultima || ''); } catch (e) { return null; }
+}
+function guardarVersionWa(claves, version) {
+  claves?.set({ [CLAVE_VERSION_WA]: { ultima: version.join('.') } }).catch(() => {});
+}
+async function versionDeGitHub() {
+  try {
+    const r = await fetch('https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/baileys-version.json', { signal: AbortSignal.timeout(8000) });
+    return r.ok ? leerVersionWaFija(((await r.json())?.version || []).join('.')) : null;
+  } catch (e) { return null; }
+}
+async function versionWhatsAppWeb(claves) {
   const fija = leerVersionWaFija();
   if (fija) return fija;
   const forzar = refrescarVersionWa;
   refrescarVersionWa = false;
   if (!forzar && versionWa && Date.now() - versionWa.cuando < HORAS_VERSION_WA * 3600 * 1000) return versionWa.version;
+  const leida = await versionDeWhatsAppWeb();
+  if (leida) {
+    if (versionWa?.version[2] !== leida[2]) console.log(`Versión de WhatsApp Web: ${leida.join('.')}`);
+    versionWa = { version: leida, cuando: Date.now() };
+    guardarVersionWa(claves, leida);
+    return leida;
+  }
+  const respaldo = versionMasNueva(versionWa?.version, await versionGuardadaWa(claves), await versionDeGitHub(), VERSION_WA_RESPALDO);
+  console.log(`Usando la versión de respaldo de WhatsApp Web: ${respaldo.join('.')}`);
+  return respaldo;
+}
+async function versionDeWhatsAppWeb() {
   try {
     const r = await fetch('https://web.whatsapp.com/sw.js', {
       headers: {
@@ -1398,17 +1431,12 @@ async function versionWhatsAppWeb() {
       signal: AbortSignal.timeout(10000)
     });
     const revision = r.ok ? revisionDeSw(await r.text()) : null;
-    if (revision) {
-      const version = [2, 3000, revision];
-      if (versionWa?.version[2] !== revision) console.log(`Versión de WhatsApp Web: ${version.join('.')}`);
-      versionWa = { version, cuando: Date.now() };
-      return version;
-    }
+    if (revision) return [2, 3000, revision];
     console.warn(`No se pudo leer la versión de WhatsApp Web (respuesta ${r.status}).`);
   } catch (e) {
     console.warn('No se pudo consultar la versión de WhatsApp Web:', e.message);
   }
-  return versionWa?.version; // la última que sirvió; si nunca se pudo leer, la que trae Baileys
+  return null;
 }
 
 async function resetearSesionWhatsApp() {
@@ -1442,7 +1470,7 @@ async function iniciarBot() {
     return;
   }
   if (generacion !== generacionBot) return; // un reset arrancó otro socket mientras se cargaba
-  const version = MODO_PRUEBA ? null : await versionWhatsAppWeb();
+  const version = MODO_PRUEBA ? null : await versionWhatsAppWeb(estadoAuth.state.keys);
   if (generacion !== generacionBot) return;
 
   const { state, saveCreds } = estadoAuth;
