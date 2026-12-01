@@ -967,6 +967,40 @@ async function guardarPerfilBarberia(e) {
 // ================== Horario de atención por día (y por barbero) ==================
 const DIAS_EDITOR = [[1, 'Lunes'], [2, 'Martes'], [3, 'Miércoles'], [4, 'Jueves'], [5, 'Viernes'], [6, 'Sábado'], [0, 'Domingo']];
 let editorHorario = { quien: 'barberia', usaBarberia: false, dias: {} };
+const diasDesplegados = new Set(); // días del editor que están abiertos para editar (los demás se ven en una línea)
+// "10:00 a. m. – 7:30 p. m." (o dos rangos: "9:00 a. m. – 12:00 p. m. · 2:00 p. m. – 8:00 p. m.")
+const resumenRangosDia = dia => dia.rangos
+  .map(r => `${TurnosBF.minutosATexto(TurnosBF.aMinutos(r.desde))} – ${TurnosBF.minutosATexto(TurnosBF.aMinutos(r.hasta))}`)
+  .join(' · ');
+
+// Resumen de la semana para la tarjeta cerrada: "Lunes a sábado: 10:00 a. m. – 7:30 p. m.\nDomingo: cerrado"
+function resumenSemana(dias) {
+  const textos = DIAS_EDITOR.map(([d]) => {
+    const dia = dias[d];
+    return !dia || dia.cerrado || !dia.rangos.length ? 'cerrado' : resumenRangosDia(dia);
+  });
+  if (textos.every(t => t === textos[0])) return textos[0] === 'cerrado' ? 'Todos los días: cerrado' : `Todos los días: ${textos[0]}`;
+  const grupos = [];
+  DIAS_EDITOR.forEach(([, nombre], i) => {
+    const ultimo = grupos[grupos.length - 1];
+    if (ultimo && ultimo.texto === textos[i]) ultimo.nombres.push(nombre);
+    else grupos.push({ texto: textos[i], nombres: [nombre] });
+  });
+  return grupos.map(({ texto, nombres }) => {
+    const n = nombres.length;
+    const quien = n === 1 ? nombres[0] : n === 2 ? `${nombres[0]} y ${nombres[1].toLowerCase()}` : `${nombres[0]} a ${nombres[n - 1].toLowerCase()}`;
+    return `${quien}: ${texto}`;
+  }).join('\n');
+}
+
+// La tarjeta "Horario de atención" se abre y se cierra con la flecha
+function alternarTarjetaHorario(abrir) {
+  const contenido = document.getElementById('contenido-horario');
+  const abierta = typeof abrir === 'boolean' ? abrir : contenido.classList.contains('hidden');
+  contenido.classList.toggle('hidden', !abierta);
+  document.getElementById('flecha-horario').classList.toggle('rotate-180', abierta);
+  document.getElementById('btn-desplegar-horario').setAttribute('aria-expanded', String(abierta));
+}
 
 function copiarHorario(h) {
   const r = {};
@@ -1025,32 +1059,49 @@ function renderDiasHorario() {
   cont.innerHTML = DIAS_EDITOR.map(([d, nombre]) => {
     const dia = editorHorario.dias[d];
     const abierto = !dia.cerrado;
+    const desplegado = diasDesplegados.has(d);
+    const resumen = abierto && dia.rangos.length ? resumenRangosDia(dia) : 'Cerrado';
     const rangos = dia.rangos.map((r, i) => `
       <div class="flex items-center gap-2">
         <input type="time" value="${escapeHtml(r.desde)}" data-dia="${d}" data-i="${i}" data-campo="desde" class="campo !py-1.5 !px-2 text-sm flex-1 min-w-0">
         <span class="text-xs text-gray-500">a</span>
         <input type="time" value="${escapeHtml(r.hasta)}" data-dia="${d}" data-i="${i}" data-campo="hasta" class="campo !py-1.5 !px-2 text-sm flex-1 min-w-0">
-        <button type="button" data-quitar="${d}" data-i="${i}" class="w-8 h-8 flex-shrink-0 rounded-lg text-gray-500 hover:text-red-300 hover:bg-gray-800" aria-label="Quitar este rango">✕</button>
+        ${dia.rangos.length > 1 ? `<button type="button" data-quitar="${d}" data-i="${i}" class="w-7 h-8 flex-shrink-0 rounded-lg text-gray-500 hover:text-red-300 hover:bg-gray-800" aria-label="Quitar este rango">✕</button>` : ''}
       </div>`).join('');
+    // Cada día es una fila corta (nombre + horas); al tocarla se despliega para editarla
     return `
-      <div class="p-3 rounded-xl bg-gray-950 border ${abierto ? 'border-gray-800' : 'border-gray-900'}">
-        <div class="flex items-center justify-between gap-3">
-          <p class="text-sm font-bold ${abierto ? 'text-white' : 'text-gray-500'}">${nombre}</p>
+      <div class="rounded-xl bg-gray-950 border ${desplegado ? 'border-blue-500/40' : abierto ? 'border-gray-800' : 'border-gray-900'}">
+        <button type="button" data-desplegar="${d}" aria-expanded="${desplegado}" class="w-full flex items-center gap-3 px-3 py-2.5 text-left">
+          <span class="w-20 flex-shrink-0 text-sm font-bold ${abierto ? 'text-white' : 'text-gray-500'}">${nombre}</span>
+          <span class="flex-1 min-w-0 text-xs ${abierto ? 'text-emerald-300' : 'text-gray-500'}">${escapeHtml(resumen)}</span>
+          <i data-lucide="chevron-down" class="w-4 h-4 flex-shrink-0 text-gray-500 transition-transform ${desplegado ? 'rotate-180' : ''}"></i>
+        </button>
+        ${desplegado ? `
+        <div class="px-3 pb-3 border-t border-gray-800/70 pt-2.5">
           <label class="relative inline-flex items-center cursor-pointer gap-2">
-            <span class="text-[11px] font-semibold ${abierto ? 'text-emerald-300' : 'text-gray-500'}">${abierto ? 'Abierto' : 'Cerrado'}</span>
             <input type="checkbox" data-abierto="${d}" ${abierto ? 'checked' : ''} class="sr-only peer">
-            <div class="w-9 h-5 bg-gray-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:right-[18px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+            <div class="relative w-9 h-5 flex-shrink-0 bg-gray-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+            <span class="text-xs font-semibold ${abierto ? 'text-emerald-300' : 'text-gray-400'}">${abierto ? 'Abierto este día' : 'Cerrado este día'}</span>
           </label>
-        </div>
-        ${abierto ? `
-          <div class="mt-2.5 space-y-2">${rangos}</div>
-          <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-            ${dia.rangos.length < 4 ? `<button type="button" data-agregar="${d}" class="text-[11px] font-semibold text-blue-300 hover:text-blue-200">+ Agregar otro rango (ej. después del almuerzo)</button>` : ''}
-            <button type="button" data-copiar="${d}" class="text-[11px] font-semibold text-emerald-300 hover:text-emerald-200">🔁 Copiar a otros días</button>
-          </div>`
-        : `<p class="text-[11px] text-gray-600 mt-1">No se reciben citas este día.</p>`}
+          ${abierto ? `
+            <div class="mt-2.5 space-y-2">${rangos}</div>
+            <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              ${dia.rangos.length < 4 ? `<button type="button" data-agregar="${d}" class="text-[11px] font-semibold text-blue-300 hover:text-blue-200">+ Agregar otro rango (ej. después del almuerzo)</button>` : ''}
+              <button type="button" data-copiar="${d}" class="text-[11px] font-semibold text-emerald-300 hover:text-emerald-200">🔁 Copiar a otros días</button>
+            </div>`
+          : `<p class="text-[11px] text-gray-500 mt-1.5">No se reciben citas este día.</p>`}
+        </div>` : ''}
       </div>`;
   }).join('');
+  if (window.lucide) lucide.createIcons();
+  const resumen = document.getElementById('resumen-horario');
+  if (resumen) resumen.textContent = resumenSemana(editorHorario.dias);
+
+  cont.querySelectorAll('[data-desplegar]').forEach(b => b.onclick = () => {
+    const d = Number(b.dataset.desplegar);
+    if (diasDesplegados.has(d)) diasDesplegados.delete(d); else diasDesplegados.add(d);
+    renderDiasHorario();
+  });
 
   cont.querySelectorAll('[data-abierto]').forEach(chk => chk.onchange = () => {
     const d = Number(chk.dataset.abierto);
@@ -1059,7 +1110,8 @@ function renderDiasHorario() {
     if (!dia.cerrado && !dia.rangos.length) dia.rangos = [{ desde: '09:00', hasta: '19:00' }];
     renderDiasHorario();
   });
-  cont.querySelectorAll('input[type=time]').forEach(inp => inp.onchange = () => {
+  cont.querySelectorAll('input[type=time]').forEach(inp => inp.oninput = inp.onchange = () => {
+    if (!inp.value) return;
     editorHorario.dias[Number(inp.dataset.dia)].rangos[Number(inp.dataset.i)][inp.dataset.campo] = inp.value;
   });
   cont.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => {

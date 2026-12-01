@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/bf-32.png">
   <link rel="icon" type="image/png" sizes="64x64" href="/icons/bf-64.png">
   <link rel="apple-touch-icon" href="/icons/bf-apple-180.png">
-  <link rel="stylesheet" href="/css/app.css?v=20261130c">
-  <script src="/js/iconos.js?v=20261130c"></script>
+  <link rel="stylesheet" href="/css/app.css?v=20261130f">
+  <script src="/js/iconos.js?v=20261130f"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -461,8 +461,19 @@
 
       <!-- Horario de atención: cada día con su horario (y cada barbero con el suyo, si se quiere) -->
       <div class="tarjeta p-4 sm:p-6">
-        <h3 class="font-bold text-white text-base sm:text-lg">Horario de atención</h3>
-        <p class="text-xs text-gray-400 mt-1 mb-4">Arma un día y toca <b class="text-emerald-300">🔁 Copiar a otros días</b> para no repetirlo día por día. Puedes partir el día en dos (ej. 9:00 a 12:00 y 2:00 a 8:00 si cierras al almuerzo). Un día cerrado no recibe citas.</p>
+        <!-- Cerrada se ve solo el título y el resumen; con la flecha se despliegan los días -->
+        <button type="button" id="btn-desplegar-horario" onclick="alternarTarjetaHorario()" aria-expanded="false" aria-controls="contenido-horario" class="w-full flex items-start gap-3 text-left">
+          <span class="flex-1 min-w-0">
+            <span class="block font-bold text-white text-base sm:text-lg">Horario de atención</span>
+            <span id="resumen-horario" class="block text-xs text-emerald-300 mt-1 leading-relaxed whitespace-pre-line"></span>
+          </span>
+          <span id="flecha-horario" class="flex-shrink-0 w-9 h-9 rounded-xl bg-gray-800/80 border border-gray-700 flex items-center justify-center transition-transform">
+            <i data-lucide="chevron-down" class="w-5 h-5 text-gray-300"></i>
+          </span>
+        </button>
+
+        <div id="contenido-horario" class="hidden mt-4">
+        <p class="text-xs text-gray-400 mb-4">Toca un día para cambiar sus horas. Con <b class="text-emerald-300">🔁 Copiar a otros días</b> no tienes que repetirlo día por día.</p>
 
         <div id="fila-horario-quien" class="hidden mb-3">
           <label class="block text-xs font-semibold text-gray-400 mb-1" for="horario-quien">¿Horario de quién?</label>
@@ -477,6 +488,7 @@
 
         <div class="mt-4 flex flex-col sm:flex-row gap-2">
           <button type="button" id="btn-guardar-horario" onclick="guardarHorario()" class="flex-1 py-2.5 px-6 rounded-xl font-bold text-white bg-blue-600 hover:bg-blue-500 text-sm">Guardar horario</button>
+        </div>
         </div>
       </div>
 
@@ -1140,11 +1152,11 @@
     </div>
   </div>
 
-  <script src="/js/tema.js?v=20261130c"></script>
-  <script src="/js/avisos.js?v=20261130c"></script>
-  <script src="/js/turnos.js?v=20261130c"></script>
-  <script src="/js/admin.js?v=20261130c"></script>
-  <script src="/js/notificaciones.js?v=20261130c"></script>
+  <script src="/js/tema.js?v=20261130f"></script>
+  <script src="/js/avisos.js?v=20261130f"></script>
+  <script src="/js/turnos.js?v=20261130f"></script>
+  <script src="/js/admin.js?v=20261130f"></script>
+  <script src="/js/notificaciones.js?v=20261130f"></script>
   <script>
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW Reg error:', err));
