@@ -154,7 +154,8 @@ const servidor = http.createServer(async (req, res) => {
     if (ruta === '/api/status') {
       const h = hijos.get(slug);
       if (!h) return responder(res, 200, { barberiaSlug: slug, conectado: false, estado: 'Sin vincular', qr: '', sinSesion: true });
-      h.ultimaConsulta = Date.now();
+      // La revisión automática de la API (vigilancia=1) no cuenta como "alguien mirando el QR"
+      if (url.searchParams.get('vigilancia') !== '1') h.ultimaConsulta = Date.now();
       try {
         const r = await reenviar(h, 'GET', '/api/status');
         res.writeHead(r.status, { 'Content-Type': 'application/json' });

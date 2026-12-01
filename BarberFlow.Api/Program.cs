@@ -123,6 +123,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddControllers();
 builder.Services.AddHostedService<AutomatizacionCitasService>();
 builder.Services.AddHostedService<ResumenMatutinoService>();
+builder.Services.AddHostedService<VigilanciaBotService>();
 builder.Services.AddEndpointsApiExplorer();
 
 var app = builder.Build();

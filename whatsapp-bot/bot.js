@@ -1541,6 +1541,8 @@ async function iniciarBot() {
       ultimoQrDataUrl = '';
       estadoConexion = 'Conectado';
       console.log('¡WhatsApp en línea y conectado!');
+      // La versión con la que WhatsApp aceptó al bot queda como respaldo para el próximo arranque
+      if (version) guardarVersionWa(estadoAuth.state.keys, version);
     }
   });
 

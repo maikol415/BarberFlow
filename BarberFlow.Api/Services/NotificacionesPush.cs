@@ -24,6 +24,7 @@ public static class NotificacionesPush
     public const string Cancelacion = "cancelacion";
     public const string Resumen = "resumen";
     public const string Prueba = "prueba";
+    public const string Bot = "bot"; // el bot de WhatsApp se cayó / pide QR / volvió
 
     public static IServiceScopeFactory? Scopes { get; set; }
 
