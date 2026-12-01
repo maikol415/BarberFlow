@@ -32,6 +32,7 @@ function etiquetaBarbero(barbero) {
 }
 
 async function initAdmin() {
+  montarPlegables();
   const hoyStr = hoyBogotaIso(); // fecha de Colombia (toISOString daba el día siguiente después de las 7 p. m.)
   const inputFechaBloq = document.getElementById('bloq-fecha');
   if (inputFechaBloq) {
@@ -159,6 +160,7 @@ async function cargarPerfil() {
     if (inputDatosPago) inputDatosPago.value = barberiaActual.datosPago || 'Aceptamos efectivo en el local, transferencias por Nequi y Bancolombia.';
 
     renderListaReglasBot(barberiaActual.botReglas || []);
+    actualizarResumenesPlegables();
   } catch (err) {
     console.error('Error cargando perfil:', err);
   }
@@ -991,6 +993,133 @@ function resumenSemana(dias) {
     const quien = n === 1 ? nombres[0] : n === 2 ? `${nombres[0]} y ${nombres[1].toLowerCase()}` : `${nombres[0]} a ${nombres[n - 1].toLowerCase()}`;
     return `${quien}: ${texto}`;
   }).join('\n');
+}
+
+// ================== Tarjetas plegables (flecha + resumen) ==================
+// En el HTML: <div data-plegable="id"> con un hijo directo data-plegable-titulo. Todo lo que va después del
+// título queda dentro y se muestra al tocar el título o la flecha. Cerradas se ve el título y un resumen corto.
+// data-abierto="1" la deja abierta al cargar. Los interruptores que estén en el título siguen funcionando.
+function montarPlegables(raiz = document) {
+  raiz.querySelectorAll('[data-plegable]:not([data-plegable-listo])').forEach(caja => {
+    const id = caja.dataset.plegable;
+    const titulo = caja.querySelector(':scope > [data-plegable-titulo]');
+    if (!titulo) return;
+    caja.dataset.plegableListo = '1';
+    titulo.classList.remove('mb-1', 'mb-2', 'mb-3', 'mb-4');
+
+    const contenido = document.createElement('div');
+    contenido.id = `plegable-${id}`;
+    contenido.className = 'mt-4';
+    // Si la tarjeta separaba sus partes con space-y-*, el contenido conserva esa separación
+    const espacio = [...caja.classList].find(c => /^space-y-/.test(c));
+    if (espacio) contenido.classList.add(espacio);
+    while (titulo.nextSibling) contenido.appendChild(titulo.nextSibling);
+
+    const cabecera = document.createElement('div');
+    cabecera.className = 'flex items-start gap-3 cursor-pointer select-none';
+    cabecera.setAttribute('role', 'button');
+    cabecera.setAttribute('tabindex', '0');
+    cabecera.setAttribute('aria-controls', contenido.id);
+    cabecera.dataset.plegar = id;
+    const izquierda = document.createElement('div');
+    izquierda.className = 'flex-1 min-w-0';
+    titulo.replaceWith(cabecera);
+    izquierda.appendChild(titulo);
+    const resumen = document.createElement('p');
+    resumen.className = 'plegable-resumen text-xs text-emerald-300 mt-1 leading-relaxed whitespace-pre-line';
+    izquierda.appendChild(resumen);
+    const flecha = document.createElement('span');
+    flecha.className = 'plegable-flecha flex-shrink-0 w-9 h-9 rounded-xl bg-gray-800/80 border border-gray-700 flex items-center justify-center transition-transform';
+    flecha.innerHTML = '<i data-lucide="chevron-down" class="w-5 h-5 text-gray-300"></i>';
+    cabecera.append(izquierda, flecha);
+    caja.appendChild(contenido);
+
+    const alternar = e => {
+      // Un interruptor o botón dentro del título hace lo suyo, sin abrir ni cerrar la tarjeta
+      if (e?.target?.closest('input, label, select, textarea, a, button')) return;
+      alternarPlegable(id);
+    };
+    cabecera.addEventListener('click', alternar);
+    cabecera.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); alternarPlegable(id); } });
+    // Al cambiar algo adentro, el resumen se actualiza solo
+    caja.addEventListener('input', () => ponerResumenPlegable(id));
+    caja.addEventListener('change', () => ponerResumenPlegable(id));
+    alternarPlegable(id, caja.dataset.abierto === '1');
+  });
+  if (window.lucide) lucide.createIcons();
+}
+
+function alternarPlegable(id, abrir) {
+  const caja = document.querySelector(`[data-plegable="${id}"]`);
+  const contenido = document.getElementById(`plegable-${id}`);
+  if (!caja || !contenido) return;
+  const abierta = typeof abrir === 'boolean' ? abrir : contenido.classList.contains('hidden');
+  contenido.classList.toggle('hidden', !abierta);
+  caja.querySelector('.plegable-flecha')?.classList.toggle('rotate-180', abierta);
+  caja.querySelector('[data-plegar]')?.setAttribute('aria-expanded', String(abierta));
+  // Abierta ya se ven los datos: el resumen sobra
+  const resumen = caja.querySelector('.plegable-resumen');
+  if (resumen) resumen.classList.toggle('hidden', abierta || !resumen.textContent);
+}
+
+const valorDe = id => (document.getElementById(id)?.value || '').trim();
+const horaCorta = hhmm => hhmm ? TurnosBF.minutosATexto(TurnosBF.aMinutos(hhmm)) : '';
+const textoOpcion = id => { const s = document.getElementById(id); return s?.selectedOptions?.[0]?.textContent?.trim() || ''; };
+const recortar = (t, n) => (t.length > n ? `${t.slice(0, n - 1).trim()}…` : t);
+
+// Resumen de cada tarjeta cerrada (sale de lo que hay escrito en sus campos)
+const RESUMENES_PLEGABLES = {
+  'barberia-info': () => [valorDe('conf-nombre'), valorDe('conf-phone'), valorDe('conf-dir')].filter(Boolean).join(' · '),
+  'barberia-apariencia': () => 'Color de tu marca y portada de tu página',
+  'servicio-nuevo': () => 'Toca para agregar un servicio nuevo',
+  'miembro-nuevo': () => 'Toca para agregar otro barbero',
+  'cuenta-clave': () => 'La que usas para entrar a este panel',
+  'cuenta-lanzamiento': () => 'Borrar las citas de prueba y empezar en cero',
+  'cuenta-eliminar': () => 'Borrar la barbería y la cuenta para siempre',
+  'reglas-reserva': () => {
+    if (!barberiaActual) return '';
+    const cada = valorDe('conf-intervalo');
+    const limpieza = Number(valorDe('conf-limpieza') || 0);
+    return [`Horas cada ${cada} min${limpieza ? ` + ${limpieza} min de limpieza` : ''}`,
+      `Reservan ${textoOpcion('conf-dias-maximo').replace(' de anticipación', '')} adelante`,
+      `Cancelan ${textoOpcion('conf-limite-cancelar').toLowerCase()}`].join('\n');
+  },
+  'descanso-nuevo': () => 'Un festivo, vacaciones, varias horas sueltas…',
+  'bot-mensajes': () => recortar(valorDe('conf-bot-bienvenida').replace(/\{barberia\}/g, barberiaActual?.nombre || '').replace(/\s+/g, ' '), 70),
+  'bot-plantillas': () => 'Lo que le llega al cliente al reservar y antes de su cita',
+  'bot-pagos': () => {
+    const partes = [valorDe('conf-bot-nequi') && `Nequi ${valorDe('conf-bot-nequi')}`,
+      valorDe('conf-bot-daviplata') && 'Bancolombia ✓', valorDe('conf-bot-titular') && `a nombre de ${valorDe('conf-bot-titular')}`].filter(Boolean);
+    return partes.length ? partes.join(' · ') : 'Sin datos de pago todavía';
+  },
+  'bot-pausa': () => `El bot se calla ${textoOpcion('conf-pausa-bot')} cuando tú escribes`,
+  'bot-automaticos': () => {
+    const rec = document.getElementById('conf-recordatorios-activos')?.checked;
+    const horas = [...document.querySelectorAll('input[name="horas-recordatorio"]:checked')]
+      .map(c => c.nextElementSibling?.textContent?.trim()).filter(Boolean);
+    const op = document.getElementById('conf-pedir-opinion')?.checked;
+    return `Recordatorio: ${rec ? (horas.join(', ') || 'sin hora elegida') : 'apagado'}\nPedir opinión: ${op ? 'sí' : 'no'}`;
+  },
+  'bot-anuncio': () => document.getElementById('conf-anuncio-activo')?.checked
+    ? `Lun–vie ${horaCorta(valorDe('conf-anuncio-semana'))} · sáb ${horaCorta(valorDe('conf-anuncio-sabado'))} · dom ${horaCorta(valorDe('conf-anuncio-domingo'))}`
+    : 'Apagado',
+  'bot-prueba': () => '',
+  'bot-regla-nueva': () => 'Ej.: si preguntan por parqueadero, responde…'
+};
+
+function ponerResumenPlegable(id) {
+  const caja = document.querySelector(`[data-plegable="${id}"]`);
+  const resumen = caja?.querySelector('.plegable-resumen');
+  if (!resumen) return;
+  let texto = '';
+  try { texto = RESUMENES_PLEGABLES[id]?.() || ''; } catch (e) { texto = ''; }
+  resumen.textContent = texto;
+  const abierta = !document.getElementById(`plegable-${id}`)?.classList.contains('hidden');
+  resumen.classList.toggle('hidden', abierta || !texto);
+}
+
+function actualizarResumenesPlegables() {
+  document.querySelectorAll('[data-plegable]').forEach(c => ponerResumenPlegable(c.dataset.plegable));
 }
 
 // La tarjeta "Horario de atención" se abre y se cierra con la flecha
