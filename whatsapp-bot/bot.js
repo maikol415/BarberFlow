@@ -1312,6 +1312,49 @@ function reintentarBot(generacion, ms) {
   setTimeout(() => { if (generacion === generacionBot) iniciarBot(); }, ms);
 }
 
+// ----- Versión de WhatsApp Web con la que se presenta el bot -----
+// Baileys trae una versión fija de cuando se publicó; cuando WhatsApp deja de aceptarla, rechaza la conexión
+// con el código 405 y el bot no vuelve a conectarse. Por eso se pregunta la versión actual a WhatsApp Web
+// (se guarda 6 horas y se vuelve a preguntar si llega un 405). BOT_WA_VERSION=2.3000.123 fija una a mano.
+const HORAS_VERSION_WA = 6;
+let versionWa = null;            // { version: [2, 3000, n], cuando }
+let refrescarVersionWa = false;  // true después de un 405
+export function leerVersionWaFija(texto = process.env.BOT_WA_VERSION || '') {
+  const v = String(texto).trim().split(/[.,\s]+/).map(Number);
+  return v.length === 3 && v.every(n => Number.isInteger(n) && n >= 0) && v[2] > 0 ? v : null;
+}
+export function revisionDeSw(texto) {
+  const m = String(texto || '').match(/\\?"client_revision\\?":\s*(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+async function versionWhatsAppWeb() {
+  const fija = leerVersionWaFija();
+  if (fija) return fija;
+  const forzar = refrescarVersionWa;
+  refrescarVersionWa = false;
+  if (!forzar && versionWa && Date.now() - versionWa.cuando < HORAS_VERSION_WA * 3600 * 1000) return versionWa.version;
+  try {
+    const r = await fetch('https://web.whatsapp.com/sw.js', {
+      headers: {
+        'sec-fetch-site': 'none',
+        'user-agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+      },
+      signal: AbortSignal.timeout(10000)
+    });
+    const revision = r.ok ? revisionDeSw(await r.text()) : null;
+    if (revision) {
+      const version = [2, 3000, revision];
+      if (versionWa?.version[2] !== revision) console.log(`Versión de WhatsApp Web: ${version.join('.')}`);
+      versionWa = { version, cuando: Date.now() };
+      return version;
+    }
+    console.warn(`No se pudo leer la versión de WhatsApp Web (respuesta ${r.status}).`);
+  } catch (e) {
+    console.warn('No se pudo consultar la versión de WhatsApp Web:', e.message);
+  }
+  return versionWa?.version; // la última que sirvió; si nunca se pudo leer, la que trae Baileys
+}
+
 async function resetearSesionWhatsApp() {
   generacionBot++;
   const anterior = socketActivo;
@@ -1343,11 +1386,14 @@ async function iniciarBot() {
     return;
   }
   if (generacion !== generacionBot) return; // un reset arrancó otro socket mientras se cargaba
+  const version = MODO_PRUEBA ? null : await versionWhatsAppWeb();
+  if (generacion !== generacionBot) return;
 
   const { state, saveCreds } = estadoAuth;
   almacenClavesSesion = state.keys;
   const sock = marcarEnviosDelBot(makeWASocket({
     auth: state,
+    ...(version ? { version } : {}),
     markOnlineOnConnect: false,          // si el bot aparece "en línea", al barbero dejan de sonarle las notificaciones
     // Del historial solo lo liviano que llega al vincular con el QR: ahí WhatsApp manda la relación @lid ↔ número
     // de los contactos. El historial reciente y el completo (chats y mensajes viejos) no se descargan: menos memoria.
@@ -1386,6 +1432,8 @@ async function iniciarBot() {
       const statusCode = (lastDisconnect?.error)?.output?.statusCode;
       const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
       console.log(`[Conexión cerrada] StatusCode: ${statusCode} | shouldReconnect: ${shouldReconnect}`);
+      // 405 = WhatsApp no acepta la versión con la que se presentó el bot: preguntar la actual antes de reintentar
+      if (statusCode === 405) refrescarVersionWa = true;
 
       if (shouldReconnect) {
         estadoConexion = 'Reconectando automáticamente...';
