@@ -30,6 +30,7 @@ const {
   probarConversacion,
   asegurarOpcionReagendar,
   horasDeRecordatorio,
+  plantillaRecordatorioDelDia,
   aplicarPlantilla,
   respuestaAgradecimiento,
   manejarNotificarImprevisto,
@@ -312,6 +313,18 @@ const mediodia = Date.UTC(ma, mm - 1, md, 5, minCarla - 120);
 // Varios recordatorios: 1 día antes y 2 horas antes (configuración por defecto)
 comprobar('Recordatorios elegidos por defecto: 1 día y 2 horas antes', horasDeRecordatorio({ horasRecordatorios: '24,2' }).join(','), ['24,2']);
 comprobar('Recordatorios: ignora valores raros y ordena', horasDeRecordatorio({ horasRecordatorios: '2,99,48' }).join(','), ['48,2']);
+// Plantilla del barbero que dice "de hoy" fijo (la que traía el panel): el de 1 día antes debe decir "de mañana" y la fecha
+const plantillaVieja = '⏰ ¡Hola {cliente}! Te recordamos tu cita de hoy en *{barberia}*:\n\n✂️ *Servicio:* {servicio}\n🕒 *Hora:* {hora}\n📍 *Dirección:* {direccion}';
+const datosRec = { cliente: 'Felipe', barberia: 'REAL HOUSE', servicio: 'Corte', hora: '12:40pm', direccion: 'Calle 1', fecha: 'miércoles, 2 de diciembre' };
+let txtRec = aplicarPlantilla(plantillaRecordatorioDelDia(plantillaVieja, false, true), { ...datosRec, cuando: 'de mañana' });
+comprobar('Plantilla con "de hoy": 1 día antes dice "de mañana" y agrega la fecha', txtRec, ['tu cita de mañana en', '📅 *Fecha:* miércoles, 2 de diciembre\n🕒 *Hora:* 12:40pm']);
+comprobar('…y ya no dice "hoy"', /hoy/i.test(txtRec) ? 'dice hoy' : 'ok', ['ok']);
+txtRec = aplicarPlantilla(plantillaRecordatorioDelDia(plantillaVieja, true, false), { ...datosRec, cuando: 'de hoy' });
+comprobar('Plantilla con "de hoy": el mismo día queda igual', txtRec, ['tu cita de hoy en', '✂️ *Servicio:* Corte\n🕒 *Hora:*']);
+txtRec = aplicarPlantilla(plantillaRecordatorioDelDia('Tu cita es hoy a las {hora}', false, false), { ...datosRec, cuando: 'del miércoles, 2 de diciembre' });
+comprobar('"es hoy" en una cita de 2 días después', txtRec, ['Tu cita es el miércoles, 2 de diciembre a las 12:40pm']);
+txtRec = aplicarPlantilla(plantillaRecordatorioDelDia('Cita {cuando} — {fecha} {hora}', false, true), { ...datosRec, cuando: 'de mañana' });
+comprobar('Plantilla con {cuando} y {fecha}: no repite la fecha', txtRec, ['Cita de mañana — miércoles, 2 de diciembre 12:40pm']);
 comprobar('Recordatorios: barberías sin la opción nueva usan la anterior', horasDeRecordatorio({ horasRecordatorio: 3 }).join(','), ['3']);
 enviados.length = 0;
 let recordados = await revisarRecordatorios(mediodia - 22 * 3600000);

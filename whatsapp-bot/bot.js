@@ -767,6 +767,24 @@ export function aplicarPlantilla(plantilla, datos) {
     .replace(/\{(\w+)\}/g, (todo, clave) => (datos[clave] ?? todo));
 }
 
+// La plantilla de recordatorio suele decir "tu cita de hoy" fijo, pero el de 1 o 2 días antes no es para hoy.
+// {cuando} = "de hoy" / "de mañana" / "del miércoles 2 de diciembre". Si la cita no es hoy y la plantilla no
+// muestra la fecha, se agrega la línea 📅 Fecha antes de la hora.
+export function plantillaRecordatorioDelDia(plantilla, esHoy, esManana) {
+  let t = String(plantilla).replace(/\bde hoy\b/gi, '{cuando}');
+  if (esHoy) return t;
+  const dia = esManana ? 'mañana' : 'el {fecha}';
+  t = t.replace(/\b(es|para) hoy\b/gi, (_, p) => `${p} ${dia}`);
+  if (!t.includes('{fecha}')) {
+    const lineas = t.split('\n');
+    const i = lineas.findIndex(l => l.includes('{hora}'));
+    const j = i >= 0 ? i : lineas.findIndex(l => l.includes('{servicio}')) + 1;
+    if (j > 0) lineas.splice(j, 0, '📅 *Fecha:* {fecha}');
+    t = lineas.join('\n');
+  }
+  return t;
+}
+
 function mencionaConfirmar(texto) { return /\bSI\b|\bSÍ\b|CONFIRM/i.test(texto); }
 
 // La plantilla del barbero a veces no ofrece REAGENDAR (o tampoco CANCELAR): se agrega con el mismo estilo,
@@ -1249,8 +1267,8 @@ export async function revisarRecordatorios(ahoraMs = Date.now()) {
       const jid = await resolverJidDestinatario(socketActivo, c.telefonoCliente);
       const plantillaRec = (barberiaDatos.plantillaRecordatorio || '').trim();
       if (plantillaRec) {
-        let texto = aplicarPlantilla(plantillaRec, {
-          cliente: obtenerPrimerNombre(c.nombreCliente), servicio: c.servicio, fecha: fechaLegible(fechaIso), hora: c.hora,
+        let texto = aplicarPlantilla(plantillaRecordatorioDelDia(plantillaRec, fechaIso === hoy, fechaIso === manana), {
+          cuando, cliente: obtenerPrimerNombre(c.nombreCliente), servicio: c.servicio, fecha: fechaLegible(fechaIso), hora: c.hora,
           codigo: c.codigoReserva || '', barberia: data.nombre || '', direccion: barberiaDatos.direccion || '', barbero: c.barbero || ''
         });
         if (c.estado === 'Pendiente' && !mencionaConfirmar(texto)) texto += `\n\n👉 Responde *SI* para confirmar que vienes.`;

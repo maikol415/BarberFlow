@@ -120,8 +120,9 @@ async function cargarPerfil() {
 
     const txtRecordatorio = document.getElementById('conf-bot-recordatorio');
     if (txtRecordatorio) txtRecordatorio.value = barberiaActual.plantillaRecordatorio ||
-      `⏰ ¡Hola {cliente}! Te recordamos tu cita de hoy en *{barberia}*:\n\n` +
+      `⏰ ¡Hola {cliente}! Te recordamos tu cita {cuando} en *{barberia}*:\n\n` +
       `✂️ *Servicio:* {servicio}\n` +
+      `📅 *Fecha:* {fecha}\n` +
       `🕒 *Hora:* {hora}\n` +
       `📍 *Dirección:* {direccion}\n\n` +
       `Por favor llega 5 minutos antes. Si no puedes asistir, responde *CANCELAR* o *REAGENDAR*.`;
