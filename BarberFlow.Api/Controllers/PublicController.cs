@@ -89,36 +89,39 @@ public class PublicController : ControllerBase
     private static string? UrlImagen(string? valor, string tipo, int id)
     {
         // Solo fotos en base64; los íconos SVG pequeños (avatar por defecto) se dejan tal cual
-        if (string.IsNullOrEmpty(valor) || !System.Text.RegularExpressions.Regex.IsMatch(valor, @"^data:image/(png|jpeg|jpg|webp|gif);base64,")) return valor;
-        uint hash = 2166136261;
-        foreach (var c in valor) { hash ^= c; hash *= 16777619; }
-        return $"/api/public/imagen/{tipo}/{id}?v={hash:x8}";
+        // (ya casi todas están guardadas aparte y aquí llega directamente su enlace; ver ImagenesGuardadas)
+        return ImagenesGuardadas.EsBase64(valor) ? ImagenesGuardadas.Enlace(tipo, id, valor!) : valor;
     }
 
     [HttpGet("imagen/{tipo}/{id:int}")]
     public async Task<IActionResult> Imagen(string tipo, int id)
     {
-        string? valor = tipo switch
+        if (tipo is not (ImagenesGuardadas.Logo or ImagenesGuardadas.Portada or ImagenesGuardadas.Miembro)) return NotFound();
+        // Cada visitante nuevo pide las fotos: se guardan en memoria para no leerlas de la base cada vez
+        var claveCache = $"{tipo}/{id}?{Request.Query["v"]}";
+        if (!_cacheImagenes.TryGetValue(claveCache, out var enCache))
         {
-            "logo" => await _context.Barberias.Where(b => b.Id == id).Select(b => b.LogoUrl).FirstOrDefaultAsync(),
-            "portada" => await _context.Barberias.Where(b => b.Id == id).Select(b => b.PortadaUrl).FirstOrDefaultAsync(),
-            "miembro" => await _context.Miembros.Where(m => m.Id == id && m.Activo).Select(m => m.FotoUrl).FirstOrDefaultAsync(),
-            _ => null
-        };
-        if (string.IsNullOrEmpty(valor)) return NotFound();
+            if (tipo == ImagenesGuardadas.Miembro && !await _context.Miembros.AnyAsync(mi => mi.Id == id && mi.Activo)) return NotFound();
+            var valor = await ImagenesGuardadas.LeerAsync(_context, tipo, id);
+            if (string.IsNullOrEmpty(valor)) return NotFound();
 
-        var m = System.Text.RegularExpressions.Regex.Match(valor, @"^data:image/(?<tipo>png|jpeg|jpg|webp|gif);base64,(?<datos>.+)$");
-        if (!m.Success) return valor.StartsWith("https://") || valor.StartsWith("/") ? Redirect(valor) : NotFound();
+            var m = System.Text.RegularExpressions.Regex.Match(valor, @"^data:image/(?<tipo>png|jpeg|jpg|webp|gif);base64,(?<datos>.+)$");
+            if (!m.Success)
+                return (valor.StartsWith("https://") || valor.StartsWith("/")) && !ImagenesGuardadas.EsEnlacePropio(valor) ? Redirect(valor) : NotFound();
 
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String(m.Groups["datos"].Value); }
-        catch (FormatException) { return NotFound(); }
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(m.Groups["datos"].Value); }
+            catch (FormatException) { return NotFound(); }
 
-        var mime = m.Groups["tipo"].Value == "jpg" ? "image/jpeg" : $"image/{m.Groups["tipo"].Value}";
+            enCache = (bytes, m.Groups["tipo"].Value == "jpg" ? "image/jpeg" : $"image/{m.Groups["tipo"].Value}");
+            if (_cacheImagenes.Count > 40) _cacheImagenes.Clear(); // nunca crece sin límite (memoria de Render)
+            _cacheImagenes[claveCache] = enCache;
+        }
         Response.Headers.CacheControl = "public, max-age=31536000, immutable";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
-        return File(bytes, mime);
+        return File(enCache.Bytes, enCache.Mime);
     }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (byte[] Bytes, string Mime)> _cacheImagenes = new();
 
     // ----- Reacciones a la portada y a la foto de perfil (❤️ 🔥 👏 😍) -----
     private static readonly string[] TiposReaccion = { "corazon", "fuego", "aplausos", "wow" };

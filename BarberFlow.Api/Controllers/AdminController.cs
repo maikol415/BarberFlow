@@ -134,8 +134,11 @@ public class AdminController : ControllerBase
         {
             // Solo se revisa si cambió (un logo antiguo grande no debe impedir guardar lo demás)
             if (barberia.LogoUrl != dto.LogoUrl.Trim() && !ImagenValida(dto.LogoUrl.Trim())) return BadRequest(new { message = "La foto de perfil no es válida o es demasiado grande." });
-            if (barberia.LogoUrl != dto.LogoUrl.Trim()) barberia.ReaccionesLogo = ""; // logo nuevo: reacciones desde cero
-            barberia.LogoUrl = dto.LogoUrl.Trim();
+            if (barberia.LogoUrl != dto.LogoUrl.Trim())
+            {
+                barberia.ReaccionesLogo = ""; // logo nuevo: reacciones desde cero
+                barberia.LogoUrl = await ImagenesGuardadas.GuardarAsync(_context, ImagenesGuardadas.Logo, barberia.Id, dto.LogoUrl.Trim());
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(dto.HoraApertura)) barberia.HoraApertura = dto.HoraApertura;
@@ -149,14 +152,17 @@ public class AdminController : ControllerBase
         if (dto.PortadaUrl != null)
         {
             var portada = dto.PortadaUrl.Trim();
-            var valida = portada == "" || System.Text.RegularExpressions.Regex.IsMatch(portada, "^preset:[a-z]{3,20}$") || portada.Length <= 900_000 &&
+            var valida = portada == barberia.PortadaUrl || portada == "" || System.Text.RegularExpressions.Regex.IsMatch(portada, "^preset:[a-z]{3,20}$") || portada.Length <= 900_000 &&
                 (portada.StartsWith("data:image/jpeg;base64,") || portada.StartsWith("data:image/png;base64,") ||
                  portada.StartsWith("data:image/webp;base64,") || portada.StartsWith("https://") || portada.StartsWith("/uploads/"));
             if (!valida) return BadRequest(new { message = "La imagen de portada no es válida o es demasiado grande." });
-            if (barberia.PortadaUrl != portada) barberia.ReaccionesPortada = ""; // portada nueva: reacciones desde cero
             if (dto.PortadaPosicion != null && System.Text.RegularExpressions.Regex.IsMatch(dto.PortadaPosicion, @"^(100|\d{1,2}) (100|\d{1,2})( (1\d\d|2\d\d|300))?$"))
                 barberia.PortadaPosicion = dto.PortadaPosicion;
-            barberia.PortadaUrl = portada;
+            if (barberia.PortadaUrl != portada)
+            {
+                barberia.ReaccionesPortada = ""; // portada nueva: reacciones desde cero
+                barberia.PortadaUrl = await ImagenesGuardadas.GuardarAsync(_context, ImagenesGuardadas.Portada, barberia.Id, portada);
+            }
         }
         if (!string.IsNullOrWhiteSpace(dto.DiasLaborales)) barberia.DiasLaborales = dto.DiasLaborales;
         barberia.MostrarSelectorBarbero = dto.MostrarSelectorBarbero;
@@ -250,6 +256,11 @@ public class AdminController : ControllerBase
         _context.Valoraciones.RemoveRange(await _context.Valoraciones.Where(v => v.BarberiaId == barberiaId).ToListAsync());
         _context.Bloqueos.RemoveRange(await _context.Bloqueos.Where(b => b.BarberiaId == barberiaId).ToListAsync());
         _context.Citas.RemoveRange(await _context.Citas.Where(c => c.BarberiaId == barberiaId).ToListAsync());
+        // Fotos guardadas aparte (logo, portada y las de sus barberos)
+        var clavesFotos = new List<string> { ImagenesGuardadas.Clave(ImagenesGuardadas.Logo, barberiaId), ImagenesGuardadas.Clave(ImagenesGuardadas.Portada, barberiaId) };
+        clavesFotos.AddRange((await _context.Miembros.Where(m => m.BarberiaId == barberiaId).Select(m => m.Id).ToListAsync())
+            .Select(id => ImagenesGuardadas.Clave(ImagenesGuardadas.Miembro, id)));
+        _context.Configuracion.RemoveRange(await _context.Configuracion.Where(c => clavesFotos.Contains(c.Clave)).ToListAsync());
         foreach (var c in clientes) VersionesSesion.Olvidar("c", c.Id);
         if (user != null) VersionesSesion.Olvidar("b", user.Id);
         _context.Barberias.Remove(barberia);
@@ -515,16 +526,23 @@ public class AdminController : ControllerBase
         var barberiaId = ObtenerBarberiaId();
         var defaultAvatar = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%2364748B'><circle cx='12' cy='8' r='4'/><path d='M4 20c0-4 4-6 8-6s8 2 8 6'/></svg>";
 
+        var foto = string.IsNullOrWhiteSpace(dto.FotoUrl) || !ImagenValida(dto.FotoUrl.Trim()) ? defaultAvatar : dto.FotoUrl.Trim();
         var miembro = new MiembroEquipo
         {
             BarberiaId = barberiaId,
             Nombre = dto.Nombre,
             Rol = dto.Rol,
-            FotoUrl = string.IsNullOrWhiteSpace(dto.FotoUrl) || !ImagenValida(dto.FotoUrl.Trim()) ? defaultAvatar : dto.FotoUrl.Trim(),
+            FotoUrl = ImagenesGuardadas.EsBase64(foto) ? defaultAvatar : foto,
             Activo = true
         };
         _context.Miembros.Add(miembro);
         await _context.SaveChangesAsync();
+        if (ImagenesGuardadas.EsBase64(foto))
+        {
+            // La foto se guarda aparte; para eso hace falta el Id del barbero recién creado
+            miembro.FotoUrl = await ImagenesGuardadas.GuardarAsync(_context, ImagenesGuardadas.Miembro, miembro.Id, foto);
+            await _context.SaveChangesAsync();
+        }
         return Ok(miembro);
     }
 
@@ -560,7 +578,9 @@ public class AdminController : ControllerBase
         miembro.Rol = dto.Rol.Trim();
         if (!string.IsNullOrWhiteSpace(dto.FotoUrl))
         {
-            if (miembro.FotoUrl == dto.FotoUrl || ImagenValida((dto.FotoUrl ?? "").Trim())) miembro.FotoUrl = dto.FotoUrl;
+            var foto = (dto.FotoUrl ?? "").Trim();
+            if (miembro.FotoUrl != foto && ImagenValida(foto))
+                miembro.FotoUrl = await ImagenesGuardadas.GuardarAsync(_context, ImagenesGuardadas.Miembro, miembro.Id, foto);
         }
 
         await _context.SaveChangesAsync();
@@ -582,6 +602,7 @@ public class AdminController : ControllerBase
         else
         {
             _context.Miembros.Remove(miembro);
+            await ImagenesGuardadas.BorrarAsync(_context, ImagenesGuardadas.Miembro, miembro.Id);
         }
         await _context.SaveChangesAsync();
         return Ok(new { message = "Miembro eliminado." });

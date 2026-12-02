@@ -412,6 +412,10 @@ using (var scope = app.Services.CreateScope())
         Console.WriteLine($"Error pasando la pausa del bot a 30 minutos: {ex.Message}");
     }
 
+    // Fotos en base64 que todavía están dentro de Barberias/Miembros: se guardan aparte (ver ImagenesGuardadas)
+    try { ImagenesGuardadas.MigrarAsync(db).GetAwaiter().GetResult(); }
+    catch (Exception ex) { Console.WriteLine($"Error pasando las fotos a la tabla aparte: {ex.Message}"); }
+
     if (!db.Barberos.Any())
     {
         var user = new BarberoUser

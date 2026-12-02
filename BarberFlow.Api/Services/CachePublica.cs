@@ -6,13 +6,14 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace BarberFlow.Api.Services;
 
 /// <summary>
-/// Caché corto (30 s) de la parte de la página pública que casi no cambia: datos de la barbería, servicios,
+/// Caché (5 min) de la parte de la página pública que casi no cambia: datos de la barbería, servicios,
 /// barberos, reglas del bot y reseñas. Las citas y los descansos (qué horas están libres) se consultan siempre.
 /// Cualquier cambio que el barbero guarde en el panel borra el caché de su barbería al instante.
+/// (Cada bot pide esta página cada minuto: con 30 s nunca la encontraba en caché y gastaba ancho de banda de la base.)
 /// </summary>
 public static class CachePublica
 {
-    private static readonly TimeSpan Duracion = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan Duracion = TimeSpan.FromMinutes(5);
     private static readonly ConcurrentDictionary<string, (DateTime Expira, int BarberiaId, JsonObject Datos)> Entradas = new();
 
     public static bool Obtener(string slug, out int barberiaId, out JsonObject datos)
